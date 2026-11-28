@@ -477,6 +477,9 @@ class ZoneRecorder(cy.CycleRecorder):
             if deal_pct is not None and deal_pct < 50.0:
                 self.counts["z_deal_range_skipped"] += 1
                 return None
+        risk = abs(float(entry) - float(stop))
+        dest_room_r = round(abs(ceiling - float(entry)) / risk, 2) if risk > 0 else 99.0
+        local_ote_pct = self._calc_local_ote_pct(entry, s, p, tsell)
         disp_body_atr, disp_close_pct = self._calc_disp_metrics(s, float(atr))
         ny_h, kz = cy._ny_hour_and_killzone(now)
         if bool(getattr(config, "KILLZONE_ONLY", False)) and kz == "Outside":
@@ -504,6 +507,8 @@ class ZoneRecorder(cy.CycleRecorder):
                  "zone_id": z["id"],
                  "h1_refined_ok": bool(h1_refined_ok),
                  "deal_pct": round(deal_pct, 1) if deal_pct is not None else None,
+                 "local_ote_pct": round(local_ote_pct, 1) if local_ote_pct is not None else None,
+                 "dest_room_r": dest_room_r,
                  "disp_body_atr": disp_body_atr,
                  "disp_close_pct": disp_close_pct,
                  "ny_hour": ny_h,
@@ -593,7 +598,7 @@ class ZoneRecorder(cy.CycleRecorder):
             if ev["label"] == "BOS" and ev["direction"] == choch_dir:
                 self._h1_bos = True
                 self._h1_bos_time = ev["time"]
-            elif (not up) and ev["label"] == "CHoCH" and ev["direction"] == choch_dir:
+            elif (not up) and ev["label"] and ev["label"] == "CHoCH" and ev["direction"] == choch_dir:
                 self._h1_bos = True
                 self._h1_bos_time = ev["time"]
         # Step 3: Check for first return to a FRESH H1 zone if not currently scanning one
@@ -804,6 +809,8 @@ class ZoneRecorder(cy.CycleRecorder):
             return None
         ceiling = float(sc["ceiling"])
         z = sc["zone"]
+        dest_room_r = round(abs(ceiling - float(entry)) / risk, 2) if risk > 0 else 99.0
+        local_ote_pct = self._calc_local_ote_pct(entry, s, p, tsell)
         disp_body_atr, disp_close_pct = self._calc_disp_metrics(s, float(atr))
         ny_h, kz = cy._ny_hour_and_killzone(now)
         if bool(getattr(config, "KILLZONE_ONLY", False)) and kz == "Outside":
@@ -830,6 +837,8 @@ class ZoneRecorder(cy.CycleRecorder):
                  "idm_sweep_time": s.get("idm_sweep_time"),
                  "zone_id": z["id"],
                  "h1_refined_ok": True,
+                 "local_ote_pct": round(local_ote_pct, 1) if local_ote_pct is not None else None,
+                 "dest_room_r": dest_room_r,
                  "disp_body_atr": disp_body_atr,
                  "disp_close_pct": disp_close_pct,
                  "ny_hour": ny_h,
