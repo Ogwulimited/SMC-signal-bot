@@ -113,22 +113,30 @@ ZONE_CANCEL_PIPS = 150         # cancel a pending zone order if price runs this 
 # ======================================================================
 # PHASE 1-4 ICT/SMC QUANT UPGRADE CONTROLS
 # ======================================================================
-# --- Phase 1: Trade Management Ladder ---
+# --- Phase 1: Trade Management & Runner Expansion Ladder ---
 # Options:
-#   "legacy"       : Baseline asymmetric BE@2.0R (only PB OB Sell & H1 Zone)
-#   "pb_ob_be20"   : Stream BE@2.0R on PB OB (Buy+Sell) & H1 Zone; D1/H4 & Breakers un-choked
-#   "pb_ob_be20_25": Stream BE@2.0R on PB OB Buy & H1 Zone, BE@2.5R on PB OB Sell; D1/H4 & Breakers un-choked
-#   "be_10"        : Symmetric BE@1.0R across all Zone & Pullback trades (full 3R target)
-#   "be_15"        : Symmetric BE@1.5R across all Zone & Pullback trades (full 3R target)
-#   "be_20"        : Symmetric BE@2.0R across all Zone & Pullback trades (full 3R target)
-#   "be_25"        : Symmetric BE@2.5R across all Zone & Pullback trades (full 3R target)
-#   "be10_p20"     : Symmetric BE@1.0R + 50% Partial at +2.0R, 50% runner to +3.0R
-#   "p15_be"       : 50% Partial at +1.5R + BE@1.5R, 50% runner to +3.0R
-#   "be15_p20"     : Symmetric BE@1.5R + 50% Partial at +2.0R, 50% runner to +3.0R
-#   "p20_be"       : 50% Partial at +2.0R + BE@2.0R, 50% runner to +3.0R
-#   "be20_p25"     : Symmetric BE@2.0R + 50% Partial at +2.5R, 50% runner to +3.0R
-#   "p25_be"       : 50% Partial at +2.5R + BE@2.5R, 50% runner to +3.0R
-MANAGEMENT_MODE = "pb_ob_be20"
+#   "legacy"         : Baseline asymmetric BE@2.0R (only PB OB Sell & H1 Zone)
+#   "pb_sell_be25"   : Stream BE@2.5R on PB OB Sell & BE@2.0R on H1 Zone; all others No BE
+#   "no_be"          : Pure static 1:3 on all streams (no break-even)
+#   "runner_p20_40"  : 50% Partial at +2.0R + BE@2.0R, 50% Runner to +4.0R
+#   "runner_p25_45"  : 50% Partial at +2.5R + BE@2.5R, 50% Runner to +4.5R
+#   "room_tp35"      : Expand Target to +3.5R when HTF dest_room_r >= 4.5R (+ pb_sell_be25)
+#   "room_tp40"      : Expand Target to +4.0R when HTF dest_room_r >= 5.0R (+ pb_sell_be25)
+#   "zone_tp40_pb25" : Expand D1/H4 Deep Zone Target to +4.0R + PB Sell BE@2.5R
+#   "cond_be_h1"     : Defensive BE@1.5R ONLY when opp_h1_in_path == True (+ pb_sell_be25)
+#   "pb_ob_be20"     : Stream BE@2.0R on PB OB (Buy+Sell) & H1 Zone; D1/H4 & Breakers un-choked
+#   "pb_ob_be20_25"  : Stream BE@2.0R on PB OB Buy & H1 Zone, BE@2.5R on PB OB Sell
+#   "be_10"          : Symmetric BE@1.0R across all Zone & Pullback trades (full 3R target)
+#   "be_15"          : Symmetric BE@1.5R across all Zone & Pullback trades (full 3R target)
+#   "be_20"          : Symmetric BE@2.0R across all Zone & Pullback trades (full 3R target)
+#   "be_25"          : Symmetric BE@2.5R across all Zone & Pullback trades (full 3R target)
+#   "be10_p20"       : Symmetric BE@1.0R + 50% Partial at +2.0R, 50% runner to +3.0R
+#   "p15_be"         : 50% Partial at +1.5R + BE@1.5R, 50% runner to +3.0R
+#   "be15_p20"       : Symmetric BE@1.5R + 50% Partial at +2.0R, 50% runner to +3.0R
+#   "p20_be"         : 50% Partial at +2.0R + BE@2.0R, 50% runner to +3.0R
+#   "be20_p25"       : Symmetric BE@2.0R + 50% Partial at +2.5R, 50% runner to +3.0R
+#   "p25_be"         : 50% Partial at +2.5R + BE@2.5R, 50% runner to +3.0R
+MANAGEMENT_MODE = "legacy"
 # --- Phase 2: Stop Hygiene, H1 Zone Refinement & Destination Room ---
 SKIP_MIN_RISK_PADDED = False       # True = skip tight-stop orders that fail spread ratio instead of padding stop
 ZONE_H1_REFINEMENT = False         # True = refine D1/H4 zones down to clean H1 POI in zone.py
