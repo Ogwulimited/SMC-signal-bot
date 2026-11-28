@@ -478,6 +478,10 @@ class CycleRecorder(MapRecorder):
             if local_ote_pct is not None and local_ote_pct < 62.0:
                 self.counts["pb_ote_skipped"] += 1
                 return None
+        min_local_ote = float(getattr(config, "PB_MIN_LOCAL_OTE_PCT", 0.0) or 0.0)
+        if min_local_ote > 0.0 and local_ote_pct is not None and local_ote_pct < min_local_ote:
+            self.counts["pb_shallow_local_ote_skipped"] += 1
+            return None
         max_local_ote = float(getattr(config, "PB_MAX_LOCAL_OTE_PCT", 0.0) or 0.0)
         if max_local_ote > 0.0 and local_ote_pct is not None and local_ote_pct > max_local_ote:
             self.counts["pb_deep_local_ote_skipped"] += 1
