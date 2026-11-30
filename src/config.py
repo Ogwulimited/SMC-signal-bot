@@ -113,29 +113,22 @@ ZONE_CANCEL_PIPS = 150         # cancel a pending zone order if price runs this 
 # ======================================================================
 # PHASE 1-4 ICT/SMC QUANT UPGRADE CONTROLS
 # ======================================================================
-# --- Phase 1: Trade Management & Runner Expansion Ladder ---
+# --- Phase 1 & 2: Trade Management, Profit-Lock & Adaptive Target Ladder ---
 # Options:
-#   "legacy"         : Baseline asymmetric BE@2.0R (only PB OB Sell & H1 Zone)
-#   "pb_sell_be25"   : Stream BE@2.5R on PB OB Sell & BE@2.0R on H1 Zone; all others No BE
-#   "no_be"          : Pure static 1:3 on all streams (no break-even)
-#   "runner_p20_40"  : 50% Partial at +2.0R + BE@2.0R, 50% Runner to +4.0R
-#   "runner_p25_45"  : 50% Partial at +2.5R + BE@2.5R, 50% Runner to +4.5R
-#   "room_tp35"      : Expand Target to +3.5R when HTF dest_room_r >= 4.5R (+ pb_sell_be25)
-#   "room_tp40"      : Expand Target to +4.0R when HTF dest_room_r >= 5.0R (+ pb_sell_be25)
-#   "zone_tp40_pb25" : Expand D1/H4 Deep Zone Target to +4.0R + PB Sell BE@2.5R
-#   "cond_be_h1"     : Defensive BE@1.5R ONLY when opp_h1_in_path == True (+ pb_sell_be25)
-#   "pb_ob_be20"     : Stream BE@2.0R on PB OB (Buy+Sell) & H1 Zone; D1/H4 & Breakers un-choked
-#   "pb_ob_be20_25"  : Stream BE@2.0R on PB OB Buy & H1 Zone, BE@2.5R on PB OB Sell
-#   "be_10"          : Symmetric BE@1.0R across all Zone & Pullback trades (full 3R target)
-#   "be_15"          : Symmetric BE@1.5R across all Zone & Pullback trades (full 3R target)
-#   "be_20"          : Symmetric BE@2.0R across all Zone & Pullback trades (full 3R target)
-#   "be_25"          : Symmetric BE@2.5R across all Zone & Pullback trades (full 3R target)
-#   "be10_p20"       : Symmetric BE@1.0R + 50% Partial at +2.0R, 50% runner to +3.0R
-#   "p15_be"         : 50% Partial at +1.5R + BE@1.5R, 50% runner to +3.0R
-#   "be15_p20"       : Symmetric BE@1.5R + 50% Partial at +2.0R, 50% runner to +3.0R
-#   "p20_be"         : 50% Partial at +2.0R + BE@2.0R, 50% runner to +3.0R
-#   "be20_p25"       : Symmetric BE@2.0R + 50% Partial at +2.5R, 50% runner to +3.0R
-#   "p25_be"         : 50% Partial at +2.5R + BE@2.5R, 50% runner to +3.0R
+#   "legacy"          : Baseline asymmetric BE@2.0R (only PB OB Sell & H1 Zone)
+#   "pb_sell_be25"    : Stream BE@2.5R on PB OB Sell & BE@2.0R on H1 Zone; all others No BE
+#   "pb_sell_lock05"  : Profit-Lock +0.50R @ +2.5R on PB Sell & +0.35R @ +2.0R on H1 Zone (No spread loss!)
+#   "all_lock05_25"   : Profit-Lock +0.50R @ +2.5R on All Streams (+0.35R @ +2.0R on H1 Zone)
+#   "lock_tiered"     : Tiered Profit-Lock (+0.35R @ +2.0R on PB Sell/H1, +1.0R @ +2.5R on All Streams)
+#   "adaptive_ict"    : Adaptive +2.0R TP on Deep Local Leg (>79%) / Tight H1 Roadblock + Profit-Lock
+#   "roadblock_tp20"  : Scale TP to +2.0R when opp_h1_in_path or dest_room_r < 3.5R + Profit-Lock
+#   "no_be"           : Pure static 1:3 on all streams (no break-even)
+#   "runner_p20_40"   : 50% Partial at +2.0R + BE@2.0R, 50% Runner to +4.0R
+#   "runner_p25_45"   : 50% Partial at +2.5R + BE@2.5R, 50% Runner to +4.5R
+#   "room_tp35"       : Expand Target to +3.5R when HTF dest_room_r >= 4.5R (+ pb_sell_be25)
+#   "room_tp40"       : Expand Target to +4.0R when HTF dest_room_r >= 5.0R (+ pb_sell_be25)
+#   "zone_tp40_pb25"  : Expand D1/H4 Deep Zone Target to +4.0R + PB Sell BE@2.5R
+#   "cond_be_h1"      : Defensive BE@1.8R ONLY when opp_h1_in_path == True (+ pb_sell_be25)
 MANAGEMENT_MODE = "legacy"
 # --- Phase 2: Stop Hygiene, H1 Zone Refinement & Destination Room ---
 SKIP_MIN_RISK_PADDED = False       # True = skip tight-stop orders that fail spread ratio instead of padding stop
@@ -147,6 +140,7 @@ PB_BLOCK_OPPOSING_H1_PATH = False  # True = skip pullback if a fresh opposing H1
 ZONE_REQUIRE_DISCOUNT_PREMIUM = False  # True = Zone Buy in lower 50% (Discount), Zone Sell in upper 50% (Premium)
 PB_REQUIRE_DISCOUNT_PREMIUM = False    # True = Pullback entry must be >= 50% into dealing range
 PB_REQUIRE_OTE = False                 # True = Pullback entry must be in >= 62% OTE zone
+PB_MIN_LOCAL_OTE_PCT = 0.0             # > 0.0 = skip Pullback orders with local_ote_pct < threshold
 PB_MAX_LOCAL_OTE_PCT = 0.0             # > 0.0 = skip Pullback orders with local_ote_pct > threshold (e.g. 79.0)
 PB_REQUIRE_FVG_OVERLAP = False         # True = M15 OB must overlap an M15 FVG
 PB_REQUIRE_SWEEP_RECLAIM = False       # True = Impulse ceiling must sweep & reclaim a prior liquidity level
@@ -155,6 +149,9 @@ KILLZONE_ONLY = False                  # True = only place orders inside London/
 SYM_SAME_BAR_SKIP_BOTH = False         # True = apply same-bar touch skip symmetrically to both Buy and Sell
 SYM_SPENT_ZONE_BOTH = False            # True = apply spent-zone early exit symmetrically to Zone Buy and Sell
 SYM_EXPIRY_48H_BOTH = False            # True = apply 48h pending order expiry symmetrically to PB Buy and Sell
-# --- Phase 4: Stream & Portfolio Controls ---
+# --- Phase 4: Stream Expansion & Portfolio Controls ---
 H1_STREAM_ENABLED = True               # False = cleanly disable H1 continuation stream
+H1_CONTINUATION_EXPANDED = True        # True = fix Bullish CHoCH BOS-arming bug, extend H1 zone window to 96h/48h, allow fresher H1 zone switch
+ZONE_SYM_BOS_UNLOCK = True             # True = unlock _zbos symmetrically on Bullish D1/H4 zones (fixes z_bos_cleared_by_choch=2964 bottleneck)
+ZONE_UNICORN_BREAKER_ENABLED = True    # True = allow high-win-rate Unicorn (Breaker + FVG overlap) entries inside With-Trend D1/H4 & H1 Zones
 ENFORCE_ONE_AT_A_TIME = False          # True = use kept_1at (one trade at a time per pair) as main scorecard
