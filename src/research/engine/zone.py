@@ -3,6 +3,7 @@ from collections import deque
 import pandas as pd
 from src import config
 from src.research.engine import cycle as cy
+from src.research.engine import fvg as fvg_mod
 from src.research.engine import poi as poi_mod
 from src.research.engine.bias import htf_bias
 
@@ -68,6 +69,44 @@ class ZoneRecorder(cy.CycleRecorder):
         if bool(getattr(config, "H1_CONTINUATION_EXPANDED", False)):
             return pd.Timedelta(hours=36)
         return H1_ORDER_EXPIRY
+
+    def _z_unicorn_fvg(self, p, now, tsell):
+        t_start = p.dead_time - pd.Timedelta(minutes=45)
+        candles = self.books[self.ltf].window(t_start, now)
+        fvgs = [f for f in fvg_mod.find_fvgs(candles, self.atr.value_at)
+                if f.time >= p.dead_time]
+        d = "down" if tsell else "up"
+        return fvg_mod.pick_for_breaker(fvgs, d, p.low, p.high)
+
+    def _opp_h1_zone_in_path(self, entry, ceiling, tsell):
+        opp_side = "buy" if tsell else "sell"
+        e = float(entry)
+        c = float(ceiling)
+        for hp in self.books["H1"].usable(opp_side, include_used=False):
+            near = float(hp.high) if tsell else float(hp.low)
+            if tsell and c <= near < e:
+                return True
+            if (not tsell) and e < near <= c:
+                return True
+        return False
+
+    def _calc_sweep_reclaim(self, s, p, tsell):
+        t_end = s.get("choch_time") or p.candle_time
+        t_start = t_end - pd.Timedelta(days=5)
+        h1_bars = self.books["H1"].window(t_start, t_end)
+        if len(h1_bars) < 4:
+            return False
+        prior = h1_bars[:-2]
+        if not prior:
+            return False
+        recent = h1_bars[-2:]
+        if tsell:
+            prev_ext = max(float(b.high) for b in prior)
+            rec_ext = max([float(b.high) for b in recent] + [float(p.high)])
+            return rec_ext >= prev_ext
+        prev_ext = min(float(b.low) for b in prior)
+        rec_ext = min([float(b.low) for b in recent] + [float(p.low)])
+        return rec_ext <= prev_ext
 
     def on_bar_close(self, bar, feed):
         if _on():
@@ -459,12 +498,13 @@ class ZoneRecorder(cy.CycleRecorder):
             if not (6 <= now.hour < 20):
                 self.counts["z_breaker_session_skipped"] += 1
                 return
-            fvg = self._unicorn_fvg(s, p, now, tsell)
+            fvg = self._z_unicorn_fvg(p, now, tsell)
             if fvg is None:
                 self.counts["z_breaker_no_fvg_skipped"] += 1
                 return
             entry = p.low if tsell else p.high
-            chk_t = max(p.dead_time, fvg.born_time)
+            fvg_t = getattr(fvg, "time", getattr(fvg, "born_time", p.dead_time))
+            chk_t = max(p.dead_time, fvg_t)
             if chk_t < now:
                 bars = self.books[self.ltf].window(chk_t, now)
                 if tsell and any(float(b.high) >= entry for b in bars):
@@ -687,7 +727,7 @@ class ZoneRecorder(cy.CycleRecorder):
             if ev["label"] == "BOS" and ev["direction"] == choch_dir:
                 self._h1_bos = True
                 self._h1_bos_time = ev["time"]
-            elif ((not up) or expanded) and ev["label"] and ev["label"] == "CHoCH" and ev["direction"] == choch_dir:
+            elif ((not up) or expanded) and ev["label"] == "CHoCH" and ev["direction"] == choch_dir:
                 self._h1_bos = True
                 self._h1_bos_time = ev["time"]
         # Step 3: Check for first return to a FRESH H1 zone if not currently scanning one
@@ -866,12 +906,13 @@ class ZoneRecorder(cy.CycleRecorder):
         if not (6 <= now.hour < 20):
             self.counts["h1_breaker_session_skipped"] += 1
             return
-        fvg = self._unicorn_fvg(s, p, now, tsell)
+        fvg = self._z_unicorn_fvg(p, now, tsell)
         if fvg is None:
             self.counts["h1_breaker_no_fvg_skipped"] += 1
             return
         entry = p.low if tsell else p.high
-        chk_t = max(p.dead_time, fvg.born_time)
+        fvg_t = getattr(fvg, "time", getattr(fvg, "born_time", p.dead_time))
+        chk_t = max(p.dead_time, fvg_t)
         if chk_t < now:
             bars = self.books[self.ltf].window(chk_t, now)
             if tsell and any(float(b.high) >= entry for b in bars):
