@@ -32,6 +32,7 @@ BE_TRIGGER_R = 2.0
 
 MGMT_PRESETS = {
     "legacy":          {"mode": "legacy",          "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "stream_opt_lock": {"mode": "stream_opt_lock", "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.16},
     "pb_sell_be25":    {"mode": "pb_sell_25",      "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
     "pb_sell_lock05":  {"mode": "pb_sell_lock05",  "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.50},
     "all_lock05_25":   {"mode": "all_lock05_25",   "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.50},
@@ -137,6 +138,17 @@ def _resolve_mgmt(spec, leg, sell, o, base_rr):
             or (leg == "zone" and o.get("zone_tf") == "H1")
         )
         return use_be, float(BE_TRIGGER_R), None, 0.0, float(base_rr), 0.0
+    if m == "stream_opt_lock":
+        # Stream-Optimal Profit-Lock:
+        # 1. D1/H4 Deep Zone & Pullback OB Buy: No BE (preserves 100% of +3R runners)
+        # 2. H1 Continuation Zone: +0.16R lock @ +2.5R (guaranteed positive Net R after spread)
+        # 3. Pullback OB Sell: +0.16R lock @ +1.8R if opp_h1_in_path else +2.5R
+        if leg == "zone" and o.get("zone_tf") == "H1":
+            return True, 2.5, None, 0.0, float(base_rr), 0.16
+        if leg == "pullback" and sell and o["kind"] == "ob":
+            trig = 1.8 if bool(o.get("opp_h1_in_path", False)) else 2.5
+            return True, trig, None, 0.0, float(base_rr), 0.16
+        return False, None, None, 0.0, float(base_rr), 0.0
     if m == "pb_sell_25":
         if leg == "zone" and o.get("zone_tf") == "H1":
             return True, 2.0, None, 0.0, float(base_rr), 0.0
@@ -560,10 +572,8 @@ def tag_trades(recs, flips):
     Call once per scorecard group (leg + target_mode)."""
     filled = [r for r in recs if r["status"] == "filled"]
     filled.sort(key=lambda r: r["fill_time"])
-
     def held(r):
         return FAR if r["outcome"] == "open_at_cutoff" else r["exit_time"]
-
     last_free = None
     for i, r in enumerate(filled):
         et = r["fill_time"]
