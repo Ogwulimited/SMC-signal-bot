@@ -17,56 +17,65 @@ Takes the orders the cycle produced and plays them on M15 bars.
              status skipped_no_target.
   * Phase 1 Management Ladder, Partial & Runner Expansion Engine:
     Simultaneously evaluates Legacy BE (+2R on pullback OB sell & H1 zone),
-    stream-selective BE, true partial+runner (e.g. 50% @ +2.5R, 50% @ +4.5R),
-    and HTF room-expanded targets on every static trade so paired bootstrap CIs
-    can be computed without changing trade frequency.
+    stream-selective BE, profit-lock defensive stops, true partial+runner,
+    and HTF room/roadblock adaptive targets on every static trade so paired
+    bootstrap CIs can be computed without changing trade frequency.
 """
 import numpy as np
 import pandas as pd
 from src import config
+
 STEP = pd.Timedelta(minutes=15)
 FAR = pd.Timestamp("2262-01-01", tz="UTC")
 LIQ_MIN_R = 3.0
 BE_TRIGGER_R = 2.0
+
 MGMT_PRESETS = {
-    "legacy":         {"mode": "legacy",      "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None},
-    "pb_sell_be25":   {"mode": "pb_sell_25",  "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None},
-    "no_be":          {"mode": "none",        "be_r": None,  "part_r": None,  "part_f": 0.0, "tp_r": None},
-    "runner_p20_40":  {"mode": "all",         "be_r": 2.0,   "part_r": 2.0,   "part_f": 0.5, "tp_r": 4.0},
-    "runner_p25_45":  {"mode": "all",         "be_r": 2.5,   "part_r": 2.5,   "part_f": 0.5, "tp_r": 4.5},
-    "room_tp35":      {"mode": "room_35",     "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": 3.5},
-    "room_tp40":      {"mode": "room_40",     "be_r": 2.5,   "part_r": 2.5,   "part_f": 0.5, "tp_r": 4.5},
-    "zone_tp40_pb25": {"mode": "zone_runner", "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": 3.5},
-    "cond_be_h1":     {"mode": "cond_h1",     "be_r": 1.8,   "part_r": None,  "part_f": 0.0, "tp_r": None},
-    "pb_ob_be20":     {"mode": "pb_ob_h1",    "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None},
-    "pb_ob_be20_25":  {"mode": "pb_ob_20_25", "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None},
-    "be_10":          {"mode": "all",         "be_r": 1.0,   "part_r": None,  "part_f": 0.0, "tp_r": None},
-    "be_15":          {"mode": "all",         "be_r": 1.5,   "part_r": None,  "part_f": 0.0, "tp_r": None},
-    "be_20":          {"mode": "all",         "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None},
-    "be_25":          {"mode": "all",         "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None},
-    "be10_p20":       {"mode": "all",         "be_r": 1.0,   "part_r": 2.0,   "part_f": 0.5, "tp_r": None},
-    "p15_be":         {"mode": "all",         "be_r": 1.5,   "part_r": 1.5,   "part_f": 0.5, "tp_r": None},
-    "be15_p20":       {"mode": "all",         "be_r": 1.5,   "part_r": 2.0,   "part_f": 0.5, "tp_r": None},
-    "p20_be":         {"mode": "all",         "be_r": 2.0,   "part_r": 2.0,   "part_f": 0.5, "tp_r": None},
-    "be20_p25":       {"mode": "all",         "be_r": 2.0,   "part_r": 2.5,   "part_f": 0.5, "tp_r": None},
-    "p25_be":         {"mode": "all",         "be_r": 2.5,   "part_r": 2.5,   "part_f": 0.5, "tp_r": None},
+    "legacy":          {"mode": "legacy",          "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "pb_sell_be25":    {"mode": "pb_sell_25",      "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "pb_sell_lock05":  {"mode": "pb_sell_lock05",  "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.50},
+    "all_lock05_25":   {"mode": "all_lock05_25",   "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.50},
+    "lock_tiered":     {"mode": "lock_tiered",     "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.35},
+    "adaptive_ict":    {"mode": "adaptive_ict",    "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.35},
+    "roadblock_tp20":  {"mode": "roadblock_tp20",  "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.50},
+    "no_be":           {"mode": "none",            "be_r": None,  "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "runner_p20_40":   {"mode": "all",             "be_r": 2.0,   "part_r": 2.0,   "part_f": 0.5, "tp_r": 4.0,  "lock_r": 0.0},
+    "runner_p25_45":   {"mode": "all",             "be_r": 2.5,   "part_r": 2.5,   "part_f": 0.5, "tp_r": 4.5,  "lock_r": 0.0},
+    "room_tp35":       {"mode": "room_35",         "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": 3.5,  "lock_r": 0.0},
+    "room_tp40":       {"mode": "room_40",         "be_r": 2.5,   "part_r": 2.5,   "part_f": 0.5, "tp_r": 4.5,  "lock_r": 0.0},
+    "zone_tp40_pb25":  {"mode": "zone_runner",     "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": 3.5,  "lock_r": 0.0},
+    "cond_be_h1":      {"mode": "cond_h1",         "be_r": 1.8,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "pb_ob_be20":      {"mode": "pb_ob_h1",        "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "pb_ob_be20_25":   {"mode": "pb_ob_20_25",     "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "be_10":           {"mode": "all",             "be_r": 1.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "be_15":           {"mode": "all",             "be_r": 1.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "be_20":           {"mode": "all",             "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "be_25":           {"mode": "all",             "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "be10_p20":        {"mode": "all",             "be_r": 1.0,   "part_r": 2.0,   "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
+    "p15_be":          {"mode": "all",             "be_r": 1.5,   "part_r": 1.5,   "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
+    "be15_p20":        {"mode": "all",             "be_r": 1.5,   "part_r": 2.0,   "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
+    "p20_be":          {"mode": "all",             "be_r": 2.0,   "part_r": 2.0,   "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
+    "be20_p25":        {"mode": "all",             "be_r": 2.0,   "part_r": 2.5,   "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
+    "p25_be":          {"mode": "all",             "be_r": 2.5,   "part_r": 2.5,   "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
     # +/- 25% perturbation grid around BE@1.0, BE@1.5, BE@2.0, BE@2.5, and partials
-    "be_075":         {"mode": "all",         "be_r": 0.75,  "part_r": None,  "part_f": 0.0, "tp_r": None},
-    "be_1125":        {"mode": "all",         "be_r": 1.125, "part_r": None,  "part_f": 0.0, "tp_r": None},
-    "be_125":         {"mode": "all",         "be_r": 1.25,  "part_r": None,  "part_f": 0.0, "tp_r": None},
-    "be_1875":        {"mode": "all",         "be_r": 1.875, "part_r": None,  "part_f": 0.0, "tp_r": None},
-    "p15_lo":         {"mode": "all",         "be_r": 1.125, "part_r": 1.125, "part_f": 0.5, "tp_r": None},
-    "p15_hi":         {"mode": "all",         "be_r": 1.875, "part_r": 1.875, "part_f": 0.5, "tp_r": None},
-    "p20_lo":         {"mode": "all",         "be_r": 1.50,  "part_r": 1.50,  "part_f": 0.5, "tp_r": None},
-    "p20_hi":         {"mode": "all",         "be_r": 2.50,  "part_r": 2.50,  "part_f": 0.5, "tp_r": None},
-    "p25_lo":         {"mode": "all",         "be_r": 1.875, "part_r": 1.875, "part_f": 0.5, "tp_r": None},
-    "p25_hi":         {"mode": "all",         "be_r": 2.80,  "part_r": 2.80,  "part_f": 0.5, "tp_r": None},
+    "be_075":          {"mode": "all",             "be_r": 0.75,  "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "be_1125":         {"mode": "all",             "be_r": 1.125, "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "be_125":          {"mode": "all",             "be_r": 1.25,  "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "be_1875":         {"mode": "all",             "be_r": 1.875, "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "p15_lo":          {"mode": "all",             "be_r": 1.125, "part_r": 1.125, "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
+    "p15_hi":          {"mode": "all",             "be_r": 1.875, "part_r": 1.875, "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
+    "p20_lo":          {"mode": "all",             "be_r": 1.50,  "part_r": 1.50,  "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
+    "p20_hi":          {"mode": "all",             "be_r": 2.50,  "part_r": 2.50,  "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
+    "p25_lo":          {"mode": "all",             "be_r": 1.875, "part_r": 1.875, "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
+    "p25_hi":          {"mode": "all",             "be_r": 2.80,  "part_r": 2.80,  "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
 }
+
 _EXTRA_CONFLUENCE_COLS = (
     "unpadded_stop", "raw_stop", "min_risk_padded", "dest_room_r", "opp_h1_in_path",
     "deal_pct", "local_ote_pct", "fvg_overlap", "sweep_reclaim",
     "disp_body_atr", "disp_close_pct", "ny_hour", "killzone", "h1_refined_ok",
 )
+
 TRADE_COLS = [
     "pair", "order_id", "pullback", "setup", "variant", "kind", "side",
     "placed_time", "end_time", "end_reason", "ceiling", "ceiling_locked",
@@ -81,16 +90,21 @@ TRADE_COLS = [
 ] + list(_EXTRA_CONFLUENCE_COLS) + [
     "fill1_net_r", "unpadded_net_r", "unpadded_spread_ratio",
 ] + [f"r_{k}" for k in MGMT_PRESETS] + [f"out_{k}" for k in MGMT_PRESETS]
+
 _COPY = ("pullback", "setup", "variant", "kind", "side", "placed_time", "end_time",
          "end_reason", "ceiling", "ceiling_locked", "entry", "stop")
 _ZONE_COPY = ("bos_time", "zone_touch_time", "zone_tf", "zone_low", "zone_high",
               "choch_time", "choch_level", "htf_bias", "box_low", "box_high",
               "box_time", "idm_level", "idm_sweep_time")
+
+
 def prepare(m15):
     ts = pd.DatetimeIndex(m15["timestamp"])
     return {"open_t": ts, "close_t": ts + STEP,
             "o": m15["open"].to_numpy(float), "h": m15["high"].to_numpy(float),
             "l": m15["low"].to_numpy(float)}
+
+
 def _liq_target(o, fill, risk, sell):
     """Liquidity target: nearest listed swing >= LIQ_MIN_R away, else the ceiling."""
     need = float(LIQ_MIN_R) * risk
@@ -105,84 +119,124 @@ def _liq_target(o, fill, risk, sell):
         if (sell and c < fill) or ((not sell) and c > fill):
             return c, "ceiling"
     return None, None
+
+
 def _resolve_mgmt(spec, leg, sell, o, base_rr):
-    """Resolve (use_be, be_trig_r, part_trig_r, part_frac, eff_rr) for a preset and order."""
+    """Resolve (use_be, be_trig_r, part_trig_r, part_frac, eff_rr, lock_r) for a preset and order."""
     m = spec.get("mode", "all")
     part_r = spec.get("part_r")
     part_f = float(spec.get("part_f") or 0.0)
     tp_r = spec.get("tp_r")
+    lock_r = float(spec.get("lock_r") or 0.0)
     eff_rr = float(tp_r) if tp_r is not None else float(base_rr)
     if m == "none":
-        return False, None, None, 0.0, float(base_rr)
+        return False, None, None, 0.0, float(base_rr), 0.0
     if m == "legacy":
         use_be = (
             (leg == "pullback" and sell and o["kind"] == "ob")
             or (leg == "zone" and o.get("zone_tf") == "H1")
         )
-        return use_be, float(BE_TRIGGER_R), None, 0.0, float(base_rr)
+        return use_be, float(BE_TRIGGER_R), None, 0.0, float(base_rr), 0.0
     if m == "pb_sell_25":
         if leg == "zone" and o.get("zone_tf") == "H1":
-            return True, 2.0, None, 0.0, float(base_rr)
+            return True, 2.0, None, 0.0, float(base_rr), 0.0
         if leg == "pullback" and sell and o["kind"] == "ob":
-            return True, 2.5, None, 0.0, float(base_rr)
-        return False, None, None, 0.0, float(base_rr)
+            return True, 2.5, None, 0.0, float(base_rr), 0.0
+        return False, None, None, 0.0, float(base_rr), 0.0
+    if m == "pb_sell_lock05":
+        if leg == "zone" and o.get("zone_tf") == "H1":
+            return True, 2.0, None, 0.0, float(base_rr), 0.35
+        if leg == "pullback" and sell and o["kind"] == "ob":
+            return True, 2.5, None, 0.0, float(base_rr), 0.50
+        return False, None, None, 0.0, float(base_rr), 0.0
+    if m == "all_lock05_25":
+        if leg == "zone" and o.get("zone_tf") == "H1":
+            return True, 2.0, None, 0.0, float(base_rr), 0.35
+        return True, 2.5, None, 0.0, float(base_rr), 0.50
+    if m == "lock_tiered":
+        if leg == "zone" and o.get("zone_tf") == "H1":
+            return True, 2.0, None, 0.0, float(base_rr), 0.35
+        if leg == "pullback" and sell and o["kind"] == "ob":
+            return True, 2.0, None, 0.0, float(base_rr), 0.35
+        return True, 2.5, None, 0.0, float(base_rr), 0.50
+    if m == "adaptive_ict":
+        l_ote = o.get("local_ote_pct")
+        room = o.get("dest_room_r")
+        opp_h1 = bool(o.get("opp_h1_in_path", False))
+        if (l_ote is not None and float(l_ote) > 79.0) or (opp_h1 and room is not None and float(room) < 3.5):
+            return True, 1.4, None, 0.0, 2.0, 0.35
+        if leg == "zone" and o.get("zone_tf") == "H1":
+            return True, 2.0, None, 0.0, float(base_rr), 0.35
+        if leg == "pullback" and sell and o["kind"] == "ob":
+            return True, 2.0, None, 0.0, float(base_rr), 0.35
+        return True, 2.5, None, 0.0, float(base_rr), 0.50
+    if m == "roadblock_tp20":
+        room = o.get("dest_room_r")
+        opp_h1 = bool(o.get("opp_h1_in_path", False))
+        if (leg == "pullback" and sell and opp_h1) or (room is not None and float(room) < 3.0):
+            return True, 1.4, None, 0.0, 2.0, 0.35
+        if leg == "zone" and o.get("zone_tf") == "H1":
+            return True, 2.0, None, 0.0, float(base_rr), 0.35
+        return True, 2.5, None, 0.0, float(base_rr), 0.50
     if m == "pb_ob_h1":
         use_be = (
             (leg == "pullback" and o["kind"] == "ob")
             or (leg == "zone" and o.get("zone_tf") == "H1")
         )
-        return use_be, 2.0, None, 0.0, float(base_rr)
+        return use_be, 2.0, None, 0.0, float(base_rr), 0.0
     if m == "pb_ob_20_25":
         if (leg == "pullback" and (not sell) and o["kind"] == "ob") or (
             leg == "zone" and o.get("zone_tf") == "H1"
         ):
-            return True, 2.0, None, 0.0, float(base_rr)
+            return True, 2.0, None, 0.0, float(base_rr), 0.0
         if leg == "pullback" and sell and o["kind"] == "ob":
-            return True, 2.5, None, 0.0, float(base_rr)
-        return False, None, None, 0.0, float(base_rr)
+            return True, 2.5, None, 0.0, float(base_rr), 0.0
+        return False, None, None, 0.0, float(base_rr), 0.0
     if m == "room_35":
         room = o.get("dest_room_r")
         opp_h1 = bool(o.get("opp_h1_in_path", False))
         if room is not None and float(room) >= 4.5 and not opp_h1:
-            return True, 2.5, None, 0.0, 3.5
+            return True, 2.5, None, 0.0, 3.5, 0.0
         if leg == "zone" and o.get("zone_tf") == "H1":
-            return True, 2.0, None, 0.0, float(base_rr)
+            return True, 2.0, None, 0.0, float(base_rr), 0.0
         if leg == "pullback" and sell and o["kind"] == "ob":
-            return True, 2.5, None, 0.0, float(base_rr)
-        return False, None, None, 0.0, float(base_rr)
+            return True, 2.5, None, 0.0, float(base_rr), 0.0
+        return False, None, None, 0.0, float(base_rr), 0.0
     if m == "room_40":
         room = o.get("dest_room_r")
         opp_h1 = bool(o.get("opp_h1_in_path", False))
         if room is not None and float(room) >= 4.5 and not opp_h1:
-            return True, 2.5, 2.5, 0.5, 4.5
+            return True, 2.5, 2.5, 0.5, 4.5, 0.0
         if leg == "zone" and o.get("zone_tf") == "H1":
-            return True, 2.0, None, 0.0, float(base_rr)
+            return True, 2.0, None, 0.0, float(base_rr), 0.0
         if leg == "pullback" and sell and o["kind"] == "ob":
-            return True, 2.5, None, 0.0, float(base_rr)
-        return False, None, None, 0.0, float(base_rr)
+            return True, 2.5, None, 0.0, float(base_rr), 0.0
+        return False, None, None, 0.0, float(base_rr), 0.0
     if m == "zone_runner":
         room = o.get("dest_room_r")
         if leg == "zone" and o.get("zone_tf") != "H1" and (room is None or float(room) >= 4.0):
-            return True, 2.5, None, 0.0, 3.5
+            return True, 2.5, None, 0.0, 3.5, 0.0
         if leg == "zone" and o.get("zone_tf") == "H1":
-            return True, 2.0, None, 0.0, float(base_rr)
+            return True, 2.0, None, 0.0, float(base_rr), 0.0
         if leg == "pullback" and sell and o["kind"] == "ob":
-            return True, 2.5, None, 0.0, float(base_rr)
-        return False, None, None, 0.0, float(base_rr)
+            return True, 2.5, None, 0.0, float(base_rr), 0.0
+        return False, None, None, 0.0, float(base_rr), 0.0
     if m == "cond_h1":
         if bool(o.get("opp_h1_in_path", False)):
-            return True, float(spec.get("be_r", 1.8)), None, 0.0, float(base_rr)
+            return True, float(spec.get("be_r", 1.8)), None, 0.0, float(base_rr), 0.0
         if leg == "zone" and o.get("zone_tf") == "H1":
-            return True, 2.0, None, 0.0, float(base_rr)
+            return True, 2.0, None, 0.0, float(base_rr), 0.0
         if leg == "pullback" and sell and o["kind"] == "ob":
-            return True, 2.5, None, 0.0, float(base_rr)
-        return False, None, None, 0.0, float(base_rr)
-    return True, spec.get("be_r"), part_r, part_f, eff_rr
+            return True, 2.5, None, 0.0, float(base_rr), 0.0
+        return False, None, None, 0.0, float(base_rr), 0.0
+    return True, spec.get("be_r"), part_r, part_f, eff_rr, lock_r
+
+
 def _eval_path(h, l, op, fill, stop, target, risk, sc, sell, limit, open_fill,
-               use_be, be_trig_r, part_trig_r=None, part_frac=0.0):
+               use_be, be_trig_r, part_trig_r=None, part_frac=0.0, lock_r=0.0):
     """Evaluate trade path on arrays h, l, op starting from fill bar (index 0).
-    Preserves exact vectorized rules for full-position BE and supports virtual
-    sub-position partial exits (e.g. 50% at +1.5R or +2.0R, stop to BE from next bar).
+    Preserves exact vectorized rules for full-position BE, supports profit-lock
+    defensive stops (lock_r > 0), and supports virtual sub-position partial exits.
     """
     if sell:
         stop_hit = h >= stop
@@ -244,12 +298,13 @@ def _eval_path(h, l, op, fill, stop, target, risk, sc, sell, limit, open_fill,
     )
     if be_active:
         start = eff_bi + 1
+        lock_px = (fill - float(lock_r) * risk) if sell else (fill + float(lock_r) * risk)
         if sell:
-            be_stop_hit = h[start:] >= fill
-            be_gap = op[start:] >= fill
+            be_stop_hit = h[start:] >= lock_px
+            be_gap = op[start:] >= lock_px
         else:
-            be_stop_hit = l[start:] <= fill
-            be_gap = op[start:] <= fill
+            be_stop_hit = l[start:] <= lock_px
+            be_gap = op[start:] <= lock_px
         bsi = (start + int(np.argmax(be_stop_hit))) if be_stop_hit.any() else None
         if bsi is not None and (ti is None or bsi <= ti):
             idx = bsi
@@ -257,8 +312,8 @@ def _eval_path(h, l, op, fill, stop, target, risk, sc, sell, limit, open_fill,
                 ex = float(op[bsi])
                 out = "stop_gap"
             else:
-                ex = fill
-                out = "stop"
+                ex = lock_px
+                out = "partial_be" if float(lock_r) > 0.0 else "stop"
         elif ti is not None:
             idx = ti
             ex = target
@@ -305,7 +360,7 @@ def _eval_path(h, l, op, fill, stop, target, risk, sc, sell, limit, open_fill,
     if part_active and pi <= idx:
         f_part = float(part_frac)
         gross = f_part * float(part_trig_r) + (1.0 - f_part) * runner_gross
-        if out in ("stop", "stop_gap") and abs(runner_gross) < 1e-9:
+        if out in ("stop", "stop_gap", "partial_be") and abs(runner_gross - float(lock_r)) < 1e-9:
             out = "partial_be"
         elif out == "target":
             out = "partial_target"
@@ -321,6 +376,8 @@ def _eval_path(h, l, op, fill, stop, target, risk, sc, sell, limit, open_fill,
         "mfe_r": mfe_r,
         "mae_r": mae_r,
     }
+
+
 def _sim_zone_fill1_net_r(o, a, touch, stop, spread, sell):
     """Simulate counterfactual Fill-1 (limit fill inside touch bar) on zone orders for stress test."""
     entry = float(o["entry"])
@@ -341,9 +398,11 @@ def _sim_zone_fill1_net_r(o, a, touch, stop, spread, sell):
     res = _eval_path(
         a["h"][touch:], a["l"][touch:], a["o"][touch:],
         fill, stop, target, risk, sc, sell, True, open_fill,
-        use_be, float(BE_TRIGGER_R), None, 0.0
+        use_be, float(BE_TRIGGER_R), None, 0.0, 0.0
     )
     return res["net_r"]
+
+
 def simulate_order(o, a, spread, pair, mode="static"):
     sell = o["side"] == "sell"
     limit = o.get("fill") == "limit"
@@ -422,11 +481,13 @@ def simulate_order(o, a, spread, pair, mode="static"):
     h = a["h"][f:]
     l = a["l"][f:]
     op = a["o"][f:]
-    legacy_use_be, legacy_be_r, _, _, _ = _resolve_mgmt(MGMT_PRESETS["legacy"], leg, sell, o, base_rr)
+    legacy_use_be, legacy_be_r, _, _, _, legacy_lock_r = _resolve_mgmt(
+        MGMT_PRESETS["legacy"], leg, sell, o, base_rr
+    )
     # Evaluate Legacy baseline first
     res_leg = _eval_path(
         h, l, op, fill, stop, target, risk, sc, sell, limit, open_fill,
-        legacy_use_be, legacy_be_r, None, 0.0
+        legacy_use_be, legacy_be_r, None, 0.0, legacy_lock_r
     )
     rec["r_legacy"] = res_leg["net_r"]
     rec["out_legacy"] = res_leg["outcome"]
@@ -435,11 +496,13 @@ def simulate_order(o, a, spread, pair, mode="static"):
         for k, spec in MGMT_PRESETS.items():
             if k == "legacy":
                 continue
-            k_use_be, k_be_r, k_part_r, k_part_f, k_rr = _resolve_mgmt(spec, leg, sell, o, base_rr)
+            k_use_be, k_be_r, k_part_r, k_part_f, k_rr, k_lock_r = _resolve_mgmt(
+                spec, leg, sell, o, base_rr
+            )
             k_target = fill - k_rr * risk if sell else fill + k_rr * risk
             r_k = _eval_path(
                 h, l, op, fill, stop, k_target, risk, sc, sell, limit, open_fill,
-                k_use_be, k_be_r, k_part_r, k_part_f
+                k_use_be, k_be_r, k_part_r, k_part_f, k_lock_r
             )
             rec[f"r_{k}"] = r_k["net_r"]
             rec[f"out_{k}"] = r_k["outcome"]
@@ -457,20 +520,22 @@ def simulate_order(o, a, spread, pair, mode="static"):
                 raw_target = fill - base_rr * raw_risk if sell else fill + base_rr * raw_risk
                 res_unpad = _eval_path(
                     h, l, op, fill, raw_stop, raw_target, raw_risk, raw_sc, sell, limit, open_fill,
-                    legacy_use_be, legacy_be_r, None, 0.0
+                    legacy_use_be, legacy_be_r, None, 0.0, legacy_lock_r
                 )
                 rec["unpadded_net_r"] = res_unpad["net_r"]
     # Select active management mode from config.MANAGEMENT_MODE for primary outcome columns
     mgmt_mode = str(getattr(config, "MANAGEMENT_MODE", "legacy") or "legacy")
     if mode == "static" and mgmt_mode in MGMT_PRESETS and mgmt_mode != "legacy":
         spec = MGMT_PRESETS[mgmt_mode]
-        act_use_be, act_be_r, act_part_r, act_part_f, act_rr = _resolve_mgmt(spec, leg, sell, o, base_rr)
+        act_use_be, act_be_r, act_part_r, act_part_f, act_rr, act_lock_r = _resolve_mgmt(
+            spec, leg, sell, o, base_rr
+        )
         act_target = fill - act_rr * risk if sell else fill + act_rr * risk
         rec["target_price"] = act_target
         rec["target_r"] = act_rr
         active = _eval_path(
             h, l, op, fill, stop, act_target, risk, sc, sell, limit, open_fill,
-            act_use_be, act_be_r, act_part_r, act_part_f
+            act_use_be, act_be_r, act_part_r, act_part_f, act_lock_r
         )
     else:
         active = res_leg
@@ -488,13 +553,17 @@ def simulate_order(o, a, spread, pair, mode="static"):
     rec["mfe_r"] = active["mfe_r"]
     rec["mae_r"] = active["mae_r"]
     return rec
+
+
 def tag_trades(recs, flips):
     """open_at_entry, kept_1at (one-at-a-time per pair), flip_while_open.
     Call once per scorecard group (leg + target_mode)."""
     filled = [r for r in recs if r["status"] == "filled"]
     filled.sort(key=lambda r: r["fill_time"])
+
     def held(r):
         return FAR if r["outcome"] == "open_at_cutoff" else r["exit_time"]
+
     last_free = None
     for i, r in enumerate(filled):
         et = r["fill_time"]
@@ -510,6 +579,8 @@ def tag_trades(recs, flips):
         if r["status"] != "filled":
             r["kept_1at"] = False
             r["flip_while_open"] = False
+
+
 def simulate_all(orders, m15, pair):
     """Pullback orders: one play (static). Zone orders: two plays.
     Any other leg (for example the aggressive run): one play (static)."""
