@@ -85,13 +85,13 @@ def outcome_label(r):
     if outc == "partial_target" or mexit == "partial_target":
         return f"WIN (Partial+TP +{fmt(gross, 2)}R)"
     if outc == "partial_be" or mexit == "partial_be":
-        return f"PARTIAL WIN (+{fmt(gross, 2)}R, Runner BE)"
+        return f"PROFIT-LOCK / PARTIAL WIN (+{fmt(gross, 2)}R)"
     if outc == "target":
         return f"WIN (+{fmt(gross, 1)}R)"
     if abs(gross) < 1e-6 or mexit == "be":
         return "BREAK-EVEN (0R)"
     if gross > 0:
-        return f"PARTIAL WIN (+{fmt(gross, 2)}R)"
+        return f"PROFIT-LOCK WIN (+{fmt(gross, 2)}R)"
     return "LOSS (-1R)"
 
 
@@ -441,42 +441,45 @@ def render_phase1_to_3_diagnostics(res, zres, pres, win_months):
     out = []
     if len(res) == 0:
         return out
-
     # 1. Phase 1 Management & Runner Expansion Ladder Paired Comparison
     out += [
-        "### Phase 1: Management & Runner Expansion Ladder Paired Comparison & Bootstrap 95% CI (Combined Card)",
+        "### Phase 1: Management, Profit-Lock & Adaptive Target Ladder Paired Comparison (Combined Card)",
         "Every preset below is evaluated on the exact same filled trades (zero frequency loss). "
-        "Delta R and 95% Bootstrap CI are paired trade-by-trade against `legacy` (+235.75R baseline).",
+        "Delta R and 95% Bootstrap CI are paired trade-by-trade against `legacy`.",
         "",
     ]
     base_col = "r_legacy" if "r_legacy" in res.columns and res["r_legacy"].notna().any() else "net_r"
     base_r = res[base_col].astype(float)
     base_st = stats(res, col=base_col, out_col="out_legacy")
     base_dd, _ = dd_streak(res, col=base_col)
-
     mgmt_rows = []
     ladder_specs = [
-        ("legacy",         "Legacy (Asymmetric BE@2.0R on PB Sell & H1 Zone)"),
-        ("pb_sell_be25",   "Stream BE (PB OB Sell @ +2.5R, H1 Zone @ +2.0R; PB Buy & D1/H4 No BE)"),
-        ("pb_ob_be20",     "Stream BE @ +2.0R (PB OB Buy+Sell & H1 Zone; D1/H4 untouched)"),
-        ("pb_ob_be20_25",  "Stream BE (PB OB Buy & H1 @ +2.0R, PB OB Sell @ +2.5R; D1/H4 untouched)"),
-        ("no_be",          "Pure Static 1:3 (No BE on Any Stream)"),
-        ("runner_p20_40",  "Uncapped Runner: 50% @ +2.0R + BE@2.0R, 50% Runner @ +4.0R (+3.0R Full Win)"),
-        ("runner_p25_45",  "Uncapped Runner: 50% @ +2.5R + BE@2.5R, 50% Runner @ +4.5R (+3.5R Full Win)"),
-        ("room_tp35",      "HTF Room Expansion: +3.5R TP (+BE@2.5R) when Clear Room >= 4.5R + pb_sell_be25"),
-        ("room_tp40",      "HTF Room Runner: 50%@2.5R + 50%@4.5R when Clear Room >= 4.5R + pb_sell_be25"),
-        ("zone_tp40_pb25", "With-Trend D1/H4 Zone +3.5R TP (Room >= 4.0R) + pb_sell_be25"),
-        ("cond_be_h1",     "Path-Aware BE: Defensive BE@1.8R when opp_h1_in_path + pb_sell_be25"),
-        ("be_10",          "Symmetric BE @ +1.0R (All Zone + PB, Full 3R TP)"),
-        ("be_15",          "Symmetric BE @ +1.5R (All Zone + PB, Full 3R TP)"),
-        ("be_20",          "Symmetric BE @ +2.0R (All Zone + PB, Full 3R TP)"),
-        ("be_25",          "Symmetric BE @ +2.5R (All Zone + PB, Full 3R TP)"),
-        ("be10_p20",       "Symmetric BE @ +1.0R + 50% Partial @ +2.0R (Runner 3R)"),
-        ("p15_be",         "50% Partial @ +1.5R + BE @ +1.5R (Runner 3R)"),
-        ("be15_p20",       "Symmetric BE @ +1.5R + 50% Partial @ +2.0R (Runner 3R)"),
-        ("p20_be",         "50% Partial @ +2.0R + BE @ +2.0R (Runner 3R)"),
-        ("be20_p25",       "Symmetric BE @ +2.0R + 50% Partial @ +2.5R (Runner 3R)"),
-        ("p25_be",         "50% Partial @ +2.5R + BE @ +2.5R (Runner 3R)"),
+        ("legacy",          "Legacy (Asymmetric BE@2.0R on PB Sell & H1 Zone)"),
+        ("pb_sell_be25",    "Stream BE (PB OB Sell @ +2.5R, H1 Zone @ +2.0R; PB Buy & D1/H4 No BE)"),
+        ("pb_sell_lock05",  "Profit-Lock: PB OB Sell Lock +0.50R @ +2.5R, H1 Zone Lock +0.35R @ +2.0R"),
+        ("all_lock05_25",   "Profit-Lock All: All Streams Lock +0.50R @ +2.5R (H1 Lock +0.35R @ +2.0R)"),
+        ("lock_tiered",     "Tiered Profit-Lock: PB Sell & H1 Lock +0.35R @ +2.0R, Others Lock +0.50R @ +2.5R"),
+        ("adaptive_ict",    "Adaptive ICT: +2.0R TP on Deep Local Leg (>79%) or Tight H1 Roadblock + Tiered Lock"),
+        ("roadblock_tp20",  "Roadblock TP: +2.0R TP when H1 Roadblock / Tight Room (<3.0R) + Profit-Lock"),
+        ("pb_ob_be20",      "Stream BE @ +2.0R (PB OB Buy+Sell & H1 Zone; D1/H4 untouched)"),
+        ("pb_ob_be20_25",   "Stream BE (PB OB Buy & H1 @ +2.0R, PB OB Sell @ +2.5R; D1/H4 untouched)"),
+        ("no_be",           "Pure Static 1:3 (No BE on Any Stream)"),
+        ("runner_p20_40",   "Uncapped Runner: 50% @ +2.0R + BE@2.0R, 50% Runner @ +4.0R (+3.0R Full Win)"),
+        ("runner_p25_45",   "Uncapped Runner: 50% @ +2.5R + BE@2.5R, 50% Runner @ +4.5R (+3.5R Full Win)"),
+        ("room_tp35",       "HTF Room Expansion: +3.5R TP (+BE@2.5R) when Clear Room >= 4.5R + pb_sell_be25"),
+        ("room_tp40",       "HTF Room Runner: 50%@2.5R + 50%@4.5R when Clear Room >= 4.5R + pb_sell_be25"),
+        ("zone_tp40_pb25",  "With-Trend D1/H4 Zone +3.5R TP (Room >= 4.0R) + pb_sell_be25"),
+        ("cond_be_h1",      "Path-Aware BE: Defensive BE@1.8R when opp_h1_in_path + pb_sell_be25"),
+        ("be_10",           "Symmetric BE @ +1.0R (All Zone + PB, Full 3R TP)"),
+        ("be_15",           "Symmetric BE @ +1.5R (All Zone + PB, Full 3R TP)"),
+        ("be_20",           "Symmetric BE @ +2.0R (All Zone + PB, Full 3R TP)"),
+        ("be_25",           "Symmetric BE @ +2.5R (All Zone + PB, Full 3R TP)"),
+        ("be10_p20",        "Symmetric BE @ +1.0R + 50% Partial @ +2.0R (Runner 3R)"),
+        ("p15_be",          "50% Partial @ +1.5R + BE @ +1.5R (Runner 3R)"),
+        ("be15_p20",        "Symmetric BE @ +1.5R + 50% Partial @ +2.0R (Runner 3R)"),
+        ("p20_be",          "50% Partial @ +2.0R + BE @ +2.0R (Runner 3R)"),
+        ("be20_p25",        "Symmetric BE @ +2.0R + 50% Partial @ +2.5R (Runner 3R)"),
+        ("p25_be",          "50% Partial @ +2.5R + BE @ +2.5R (Runner 3R)"),
     ]
     for code, desc in ladder_specs:
         col = f"r_{code}"
@@ -514,19 +517,19 @@ def render_phase1_to_3_diagnostics(res, zres, pres, win_months):
         "Streak", "Worst Year R", "2x Spread R", "Adoption Bar"
     ], mgmt_rows)
     out.append("")
-
     # Management Ladder Impact by Stream
-    out += ["#### Management & Runner Expansion Impact by Stream"]
+    out += ["#### Management & Profit-Lock Impact by Stream"]
     m_stream_rows = []
     stream_cols = [
-        "r_legacy", "r_pb_sell_be25", "r_runner_p20_40", "r_runner_p25_45",
-        "r_room_tp35", "r_room_tp40", "r_zone_tp40_pb25", "r_cond_be_h1",
+        "r_legacy", "r_pb_sell_be25", "r_pb_sell_lock05", "r_all_lock05_25",
+        "r_lock_tiered", "r_adaptive_ict", "r_roadblock_tp20", "r_cond_be_h1",
         "r_no_be", "r_be_20", "r_be_25"
     ]
     for s_name, s_df in (
-        ("D1/H4 Zone OB Buy", zres[(zres["zone_tf"].isin(["D1", "H4"])) & (zres["side"] == "buy")]),
-        ("D1/H4 Zone OB Sell", zres[(zres["zone_tf"].isin(["D1", "H4"])) & (zres["side"] == "sell")]),
-        ("H1 Zone Continuation", zres[zres["zone_tf"] == "H1"]),
+        ("D1/H4 Zone OB Buy", zres[(zres["zone_tf"].isin(["D1", "H4"])) & (zres["kind"] == "ob") & (zres["side"] == "buy")]),
+        ("D1/H4 Zone OB Sell", zres[(zres["zone_tf"].isin(["D1", "H4"])) & (zres["kind"] == "ob") & (zres["side"] == "sell")]),
+        ("D1/H4 Zone Breaker (Buy+Sell)", zres[(zres["zone_tf"].isin(["D1", "H4"])) & (zres["kind"] == "breaker")]),
+        ("H1 Zone Continuation (All)", zres[zres["zone_tf"] == "H1"]),
         ("Pullback OB Buy", pres[(pres["kind"] == "ob") & (pres["side"] == "buy")]),
         ("Pullback OB Sell", pres[(pres["kind"] == "ob") & (pres["side"] == "sell")]),
         ("Pullback Breaker Buy", pres[(pres["kind"] == "breaker") & (pres["side"] == "buy")]),
@@ -540,62 +543,60 @@ def render_phase1_to_3_diagnostics(res, zres, pres, win_months):
         m_stream_rows.append(row_vals)
     out += table([
         "Stream / Model", "Trades", "Legacy R", "PB_Sell_BE2.5 R",
-        "Run 2.0/4.0 R", "Run 2.5/4.5 R", "Room TP3.5 R", "Room TP4.0 R",
-        "Zone TP3.5 R", "Cond BE H1 R", "No BE R", "Sym BE2.0 R", "Sym BE2.5 R"
+        "PB_Lock0.5 R", "All_Lock0.5 R", "Tiered_Lock R", "Adaptive_ICT R",
+        "Roadblock_TP2 R", "Cond BE H1 R", "No BE R", "Sym BE2.0 R", "Sym BE2.5 R"
     ], m_stream_rows)
     out.append("")
-
     # Candidate Upgrade Packages vs Adoption Bar
     out += [
-        "#### Candidate Upgrade Packages vs Adoption Bar (High-Impact Runner + Structural Confluence Stack)",
-        f"Evaluates our 4 structural upgrades against the full Adoption Bar: "
+        "#### Candidate Upgrade Packages vs Adoption Bar (With-Trend Expansion + Profit-Lock + Surgical Filters)",
+        f"Evaluates our structural upgrades against the full Adoption Bar: "
         f"`Net R > {fmt(base_st['net'], 2)}R`, `PF >= 1.50`, `Exp 95% CI excludes 0.250R (CI_lo > 0.250)`, "
         f"`Worst Year >= 0.00R`, `Max DD <= {fmt(base_dd, 2)}R`, and `Trades/mo >= 7.10`.",
         "",
     ]
     p_ote_all = res["local_ote_pct"]
-    disp_all = res["disp_body_atr"]
+    deal_all = res["deal_pct"]
     wait_h = (res["fill_time"] - res["placed_time"]).dt.total_seconds() / 3600.0
     p_hr = res["placed_time"].dt.hour
     is_pb = res["leg"] == "pullback"
     is_pbs = is_pb & (res["side"] == "sell")
-
+    is_pbb = is_pb & (res["side"] == "buy")
+    is_zdeep_buy = (res["leg"] == "zone") & res["zone_tf"].isin(["D1", "H4"]) & (res["side"] == "buy") & (res["kind"] == "ob")
     mask_all = pd.Series(True, index=res.index)
-    # Filter A: Prune Zero-IDM-Clearance M15 OB boxes (local_ote_pct < 21%: 30 trades, +0.63R, 0.021R exp)
-    mask_idm21 = (~is_pb) | p_ote_all.isna() | (p_ote_all >= 21.0)
-    # Filter B: Expire stale counter-trend Pullback Sells (> 24h wait: 36 trades, +1.71R, 0.047R exp)
+    # Surgical Cross-Period Validated Filters:
+    # Filter 1: Expire stale counter-trend Pullback Sells (> 24h wait: 0.047R exp)
     mask_fresh_pbs = (~is_pbs) | wait_h.isna() | (wait_h <= 24.0)
-    # Filter C: Prune weak-displacement counter-trend Pullback Sells (disp_body_atr < 0.45)
-    mask_disp_pbs = (~is_pbs) | disp_all.isna() | (disp_all >= 0.45)
-    # Filter D: Prune immediate London counter-trend PB Sell Judas snap-backs (London 06-11 UTC & wait <= 4h)
+    # Filter 2: Prune immediate London counter-trend PB Sell Judas snap-backs (London 06-11 UTC & wait <= 4h: 0.050R exp)
     mask_no_lnd_snap = ~(is_pbs & (p_hr >= 6) & (p_hr < 12) & (wait_h <= 4.0))
-    # Filter E: Prune Pullback trades blocked by both opposing H1 zone AND tight HTF destination room (< 3.5R)
-    mask_no_h1_tight = ~(is_pb & res["opp_h1_in_path"] & res["dest_room_r"].notna() & (res["dest_room_r"] < 3.5))
-    # Filter F: Prune all Pullback Sells blocked by opposing H1 zone
-    mask_no_h1_pbs = ~(is_pbs & res["opp_h1_in_path"])
-
+    # Filter 3: Prune over-extended Local M15 Leg (> 79%) on Pullback Buys (0.035R exp)
+    mask_no_deep_buy_ote = ~(is_pbb & p_ote_all.notna() & (p_ote_all > 79.0))
+    # Filter 4: Require D1/H4 Zone OB Buy to be inside Clean H1 Refined Base OR Shallow Deal Range (<50%)
+    mask_clean_zbuy = (~is_zdeep_buy) | res["h1_refined_ok"] | (deal_all.notna() & (deal_all < 50.0))
+    # Filter 5: Prune Pullback Sells blocked by opposing H1 zone when macro origin is deep (> 79%)
+    mask_no_h1_deep_pbs = ~(is_pbs & res["opp_h1_in_path"] & deal_all.notna() & (deal_all > 79.0))
     cand_specs = [
-        ("0. Baseline (`legacy`)", "legacy", mask_all),
-        ("1. `pb_sell_be25` (Zero-Freq-Cost)", "pb_sell_be25", mask_all),
-        ("2. `room_tp35` (HTF Room +3.5R TP, Zero-Freq-Cost)", "room_tp35", mask_all),
-        ("3. `room_tp40` (HTF Room 2.5/4.5R Runner, Zero-Freq-Cost)", "room_tp40", mask_all),
-        ("4. `zone_tp40_pb25` (Zone +3.5R TP + PB_Sell_BE2.5)", "zone_tp40_pb25", mask_all),
-        ("5. `runner_p25_45` (All 50%@2.5R + 50%@4.5R Runner)", "runner_p25_45", mask_all),
-        ("6. `runner_p20_40` (All 50%@2.0R + 50%@4.0R Runner)", "runner_p20_40", mask_all),
-        ("7. `cond_be_h1` (Defensive BE@1.8R on H1 Roadblock)", "cond_be_h1", mask_all),
-        ("8. `pb_sell_be25` + IDM Clearance >= 21% (-30 dead trades)", "pb_sell_be25", mask_idm21),
-        ("9. `pb_sell_be25` + IDM >= 21% + PB Sell Wait <= 24h", "pb_sell_be25", mask_idm21 & mask_fresh_pbs),
-        ("10. `pb_sell_be25` + IDM >= 21% + Wait <= 24h + PB Sell Disp >= 0.45", "pb_sell_be25", mask_idm21 & mask_fresh_pbs & mask_disp_pbs),
-        ("11. `pb_sell_be25` + IDM >= 21% + Wait <= 24h + No London <=4h Snap", "pb_sell_be25", mask_idm21 & mask_fresh_pbs & mask_no_lnd_snap),
-        ("12. `pb_sell_be25` + IDM >= 21% + Wait <= 24h + No H1 Roadblock (<3.5R)", "pb_sell_be25", mask_idm21 & mask_fresh_pbs & mask_no_h1_tight),
-        ("13. `pb_sell_be25` + IDM >= 21% + Wait <= 24h + No H1 on PB Sell", "pb_sell_be25", mask_idm21 & mask_fresh_pbs & mask_no_h1_pbs),
-        ("14. `room_tp35` + IDM >= 21%", "room_tp35", mask_idm21),
-        ("15. `room_tp35` + IDM >= 21% + PB Sell Wait <= 24h", "room_tp35", mask_idm21 & mask_fresh_pbs),
-        ("16. `room_tp35` + IDM >= 21% + Wait <= 24h + No London <=4h Snap", "room_tp35", mask_idm21 & mask_fresh_pbs & mask_no_lnd_snap),
-        ("17. `room_tp35` + IDM >= 21% + Wait <= 24h + No H1 on PB Sell", "room_tp35", mask_idm21 & mask_fresh_pbs & mask_no_h1_pbs),
-        ("18. `room_tp40` + IDM >= 21% + PB Sell Wait <= 24h", "room_tp40", mask_idm21 & mask_fresh_pbs),
-        ("19. `zone_tp40_pb25` + IDM >= 21% + PB Sell Wait <= 24h", "zone_tp40_pb25", mask_idm21 & mask_fresh_pbs),
-        ("20. `runner_p25_45` + IDM >= 21% + PB Sell Wait <= 24h", "runner_p25_45", mask_idm21 & mask_fresh_pbs),
+        ("0. Baseline (`legacy` on expanded stream)", "legacy", mask_all),
+        ("1. `pb_sell_be25` (All Trades)", "pb_sell_be25", mask_all),
+        ("2. `pb_sell_lock05` (All Trades)", "pb_sell_lock05", mask_all),
+        ("3. `all_lock05_25` (All Trades)", "all_lock05_25", mask_all),
+        ("4. `lock_tiered` (All Trades)", "lock_tiered", mask_all),
+        ("5. `adaptive_ict` (All Trades)", "adaptive_ict", mask_all),
+        ("6. `roadblock_tp20` (All Trades)", "roadblock_tp20", mask_all),
+        ("7. `pb_sell_lock05` + PB Sell Wait <= 24h", "pb_sell_lock05", mask_fresh_pbs),
+        ("8. `pb_sell_lock05` + Wait <= 24h + No London <=4h Snap", "pb_sell_lock05", mask_fresh_pbs & mask_no_lnd_snap),
+        ("9. `pb_sell_lock05` + Wait <= 24h + No London Snap + Clean Zone Buy", "pb_sell_lock05", mask_fresh_pbs & mask_no_lnd_snap & mask_clean_zbuy),
+        ("10. `pb_sell_lock05` + Full Surgical Stack (Wait<=24h + NoLndSnap + CleanZBuy + NoDeepBuyOTE)", "pb_sell_lock05", mask_fresh_pbs & mask_no_lnd_snap & mask_clean_zbuy & mask_no_deep_buy_ote),
+        ("11. `all_lock05_25` + Wait <= 24h + No London <=4h Snap", "all_lock05_25", mask_fresh_pbs & mask_no_lnd_snap),
+        ("12. `all_lock05_25` + Full Surgical Stack", "all_lock05_25", mask_fresh_pbs & mask_no_lnd_snap & mask_clean_zbuy & mask_no_deep_buy_ote),
+        ("13. `lock_tiered` + Wait <= 24h + No London <=4h Snap", "lock_tiered", mask_fresh_pbs & mask_no_lnd_snap),
+        ("14. `lock_tiered` + Full Surgical Stack", "lock_tiered", mask_fresh_pbs & mask_no_lnd_snap & mask_clean_zbuy & mask_no_deep_buy_ote),
+        ("15. `adaptive_ict` + Wait <= 24h + No London <=4h Snap", "adaptive_ict", mask_fresh_pbs & mask_no_lnd_snap),
+        ("16. `adaptive_ict` + Wait <= 24h + No London Snap + Clean Zone Buy", "adaptive_ict", mask_fresh_pbs & mask_no_lnd_snap & mask_clean_zbuy),
+        ("17. `adaptive_ict` + Full Surgical Stack + No H1 Deep PB Sell", "adaptive_ict", mask_fresh_pbs & mask_no_lnd_snap & mask_clean_zbuy & mask_no_deep_buy_ote & mask_no_h1_deep_pbs),
+        ("18. `roadblock_tp20` + Wait <= 24h + No London <=4h Snap", "roadblock_tp20", mask_fresh_pbs & mask_no_lnd_snap),
+        ("19. `roadblock_tp20` + Full Surgical Stack", "roadblock_tp20", mask_fresh_pbs & mask_no_lnd_snap & mask_clean_zbuy & mask_no_deep_buy_ote),
+        ("20. `p20_be` (50% Partial @ +2R + BE) + Full Surgical Stack", "p20_be", mask_fresh_pbs & mask_no_lnd_snap & mask_clean_zbuy & mask_no_deep_buy_ote),
     ]
     cand_rows = []
     for c_name, c_code, c_mask in cand_specs:
@@ -637,16 +638,15 @@ def render_phase1_to_3_diagnostics(res, zres, pres, win_months):
         cand_rows.append([
             c_name, st_c["n"], fmt(tpm_c, 2), fmt(st_c["net"], 2),
             ("+" if delta_c >= 0 else "") + fmt(delta_c, 2),
-            fmt(st_c["pf"], 2), fmt(st_c["exp"], 3),
+            fmt(st_c["pos_wr"], 1), fmt(st_c["pf"], 2), fmt(st_c["exp"], 3),
             f"[{fmt(exp_lo, 3)}, {fmt(exp_hi, 3)}]",
             fmt(dd_c, 2), strk_c, fmt(min_yr_c, 2), fmt(net_2x_c, 2), status_txt
         ])
     out += table([
-        "Candidate Package", "Trades", "Tr/Mo", "Net R", "Delta R", "PF",
+        "Candidate Package", "Trades", "Tr/Mo", "Net R", "Delta R", "Pos R %", "PF",
         "Exp (R)", "Exp 95% CI", "Max DD", "Streak", "Worst Yr R", "2x Spread R", "Adoption Verdict"
     ], cand_rows)
     out.append("")
-
     # 2. Trigger Perturbation & Zone Fill-1 vs Fill-2
     out += ["### Phase 1 Stress Tests: +-25% Trigger Perturbation & Zone Fill-1 vs Fill-2"]
     pert_rows = []
@@ -695,7 +695,6 @@ def render_phase1_to_3_diagnostics(res, zres, pres, win_months):
                    f"If left at raw structural stop (unpadded) = **{fmt(float(pad_unp.sum()), 2)} R** "
                    f"(median unpadded spread/risk ratio = `{fmt(float(pad_sub['unpadded_spread_ratio'].median()), 2)}`).")
     out.append("")
-
     # 3. Phase 2 & 3 ICT Confluence Telemetry
     out += [
         "### Phase 2 & 3: ICT Confluence Diagnostic Telemetry (2016-2019 vs 2020-2022 & Buy vs Sell)",
@@ -755,8 +754,17 @@ def render_phase1_to_3_diagnostics(res, zres, pres, win_months):
     conf_rows.append(_conf_row("CHoCH Displacement Body: < 0.5 ATR", res[disp.notna() & (disp < 0.5)]))
     conf_rows.append(_conf_row("CHoCH Displacement Body: 0.5 - 1.0 ATR", res[disp.notna() & (disp >= 0.5) & (disp < 1.0)]))
     conf_rows.append(_conf_row("CHoCH Displacement Body: >= 1.0 ATR", res[disp.notna() & (disp >= 1.0)]))
-    for kz_name in ("London_KZ", "NY_AM_KZ", "London_Close_KZ", "Asian_KZ", "Outside_KZ"):
-        conf_rows.append(_conf_row(f"NY Local Time Killzone: {kz_name}", res[res["killzone"] == kz_name]))
+    for kz_label, kz_val in (
+        ("London_KZ", "London"),
+        ("NY_AM_KZ", "NY_AM"),
+        ("London_Close_KZ", "London_Close"),
+        ("Asian_KZ", "Asian"),
+        ("Outside_KZ", "Outside"),
+    ):
+        conf_rows.append(_conf_row(
+            f"NY Local Time Killzone: {kz_label}",
+            res[res["killzone"].isin([kz_val, kz_label])]
+        ))
     out += table([
         "Confluence / Bucket", "Trades", "Net R", "Exp (R)", "PF",
         "2016-19 N (Exp)", "2020-22 N (Exp)", "Buy N (Exp)", "Sell N (Exp)"
@@ -836,7 +844,7 @@ def main():
     L += table(["Metric", "Value"], [
         ["Total Net R", fmt(s["net"])],
         ["Full Target (+3R) Win Rate %", fmt(s["wr"], 1)],
-        ["Positive Net R Trade Rate % (incl. Partial Wins)", fmt(s["pos_wr"], 1)],
+        ["Positive Net R Trade Rate % (incl. Profit-Lock & Partial Wins)", fmt(s["pos_wr"], 1)],
         ["Profit Factor", fmt(s["pf"])],
         ["Verdict", verdict(look_ok, s)]])
     L.append("")
@@ -998,6 +1006,8 @@ def main():
         for leg_name, kind_name, side_name, label_g in (
             ("zone", "ob", "buy", "Zone OB Buy (D1+H4+H1)"),
             ("zone", "ob", "sell", "Zone OB Sell (D1+H4+H1)"),
+            ("zone", "breaker", "buy", "Zone Breaker Buy (D1+H4+H1)"),
+            ("zone", "breaker", "sell", "Zone Breaker Sell (D1+H4+H1)"),
             ("pullback", "ob", "buy", "Pullback OB Buy"),
             ("pullback", "ob", "sell", "Pullback OB Sell"),
             ("pullback", "breaker", "buy", "Pullback Breaker Buy"),
@@ -1039,10 +1049,10 @@ def main():
         fl = a[a["status"] == "filled"]
         tr = float(fl["target_r"].mean()) if len(fl) else np.nan
         tpm = st["n"] / win_months if win_months > 0 else np.nan
-        r1.append([name, st["n"], fmt(tpm, 2), fmt(st["net"]), fmt(st["wr"], 1), fmt(st["exp"], 3)])
+        r1.append([name, st["n"], fmt(tpm, 2), fmt(st["net"]), fmt(st["wr"], 1), fmt(st["pos_wr"], 1), fmt(st["exp"], 3)])
         r2.append([name, fmt(st["pf"]), fmt(d2), fmt(tr, 2),
                    int((a["outcome"] == "open_at_cutoff").sum())])
-    L += table(["Scorecard", "Trades", "Trades/mo", "Net R", "Win %", "Expectancy"], r1)
+    L += table(["Scorecard", "Trades", "Trades/mo", "Net R", "Full TP Win %", "Pos R %", "Expectancy"], r1)
     L.append("")
     L += table(["Scorecard", "PF", "Max DD R", "Avg planned target (R)", "Open at cutoff"], r2)
     L.append("")
@@ -1069,8 +1079,11 @@ def main():
     mfe_groups = [
         ("D1/H4 Zone OB Buy", z_deep_res[(z_deep_res["kind"] == "ob") & (z_deep_res["side"] == "buy")]),
         ("D1/H4 Zone OB Sell", z_deep_res[(z_deep_res["kind"] == "ob") & (z_deep_res["side"] == "sell")]),
+        ("D1/H4 Zone Breaker Buy", z_deep_res[(z_deep_res["kind"] == "breaker") & (z_deep_res["side"] == "buy")]),
+        ("D1/H4 Zone Breaker Sell", z_deep_res[(z_deep_res["kind"] == "breaker") & (z_deep_res["side"] == "sell")]),
         ("H1 Cont. Zone OB Buy", z_h1_res[(z_h1_res["kind"] == "ob") & (z_h1_res["side"] == "buy")]),
         ("H1 Cont. Zone OB Sell", z_h1_res[(z_h1_res["kind"] == "ob") & (z_h1_res["side"] == "sell")]),
+        ("H1 Cont. Zone Breaker", z_h1_res[z_h1_res["kind"] == "breaker"]),
         ("Pullback OB Buy", pres[(pres["kind"] == "ob") & (pres["side"] == "buy")]),
         ("Pullback OB Sell", pres[(pres["kind"] == "ob") & (pres["side"] == "sell")]),
         ("Pullback Breaker Buy", pres[(pres["kind"] == "breaker") & (pres["side"] == "buy")]),
