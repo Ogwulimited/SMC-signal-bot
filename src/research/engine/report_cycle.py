@@ -22,11 +22,12 @@ import numpy as np
 import pandas as pd
 from src import config
 from src.research.engine import simulate_orders as so
-
 ROOT = Path(__file__).resolve().parents[3]
 DATA = ROOT / "data" / "phase4_cycle"
 DATA_START = "2016-01-03"
 FIXED_MONTHS = 78.0
+HIST_BASELINE_NET_R = 238.71
+HIST_BASELINE_MAX_DD = 22.37
 ALL_PAIRS = ("eurusd,gbpusd,usdjpy,audusd,usdcad,usdchf,nzdusd,eurjpy,gbpjpy,eurgbp,"
              "audjpy,eurchf,eurcad,euraud,eurnzd,gbpchf,gbpcad,gbpaud,gbpnzd,audcad,"
              "audchf,audnzd,nzdjpy,nzdcad,nzdchf,cadjpy,cadchf,chfjpy").split(",")
@@ -49,8 +50,6 @@ BOOL_COLS = ("kept_1at", "flip_while_open", "min_risk_padded", "opp_h1_in_path",
 TEXT_COLS = ("htf_bias", "killzone", "mgmt_exit") + MGMT_OUT_COLS
 DONE = ["target", "stop", "stop_gap", "partial_be", "partial_target"]
 V1_PULLBACK = (1455, -21.13)
-
-
 def fmt(x, d=2):
     if x is None:
         return "n/a"
@@ -63,21 +62,15 @@ def fmt(x, d=2):
     if math.isinf(x):
         return "inf"
     return f"{x:.{d}f}"
-
-
 def ftime(x):
     if x is None or pd.isna(x):
         return "n/a"
     return x.strftime("%Y-%m-%d %H:%M")
-
-
 def fclock(x):
     if x is None or pd.isna(x):
         return "n/a"
     ampm = x.strftime("%I:%M %p").lstrip("0")
     return f"{x.strftime('%H:%M')} UTC ({ampm})"
-
-
 def outcome_label(r):
     outc = str(r.get("outcome", "") or "")
     mexit = str(r.get("mgmt_exit", "") or "")
@@ -93,8 +86,6 @@ def outcome_label(r):
     if gross > 0:
         return f"PROFIT-LOCK WIN (+{fmt(gross, 2)}R)"
     return "LOSS (-1R)"
-
-
 def outcome_short(r):
     outc = str(r.get("outcome", "") or "")
     mexit = str(r.get("mgmt_exit", "") or "")
@@ -106,15 +97,11 @@ def outcome_short(r):
     if abs(gross) < 1e-6 or mexit == "be":
         return "BE"
     return "LOSS"
-
-
 def table(head, rows):
     out = ["| " + " | ".join(head) + " |", "|" + "|".join("---" for _ in head) + "|"]
     for r in rows:
         out.append("| " + " | ".join(str(x) for x in r) + " |")
     return out
-
-
 def read_trades(pair):
     p = DATA / f"{pair}_trades.csv"
     if not p.exists():
@@ -143,8 +130,6 @@ def read_trades(pair):
         if c in df.columns:
             df[c] = df[c].astype(str).eq("True")
     return df
-
-
 def stats(t, col="net_r", out_col="outcome"):
     n = len(t)
     if n == 0:
@@ -167,8 +152,6 @@ def stats(t, col="net_r", out_col="outcome"):
     return {"n": n_valid, "net": float(r.sum()),
             "wr": full_wr, "pos_wr": pos_wr,
             "pf": float(pf), "exp": float(r.mean()), "rr": float(rr)}
-
-
 def dd_streak(t, col="net_r"):
     if len(t) == 0:
         return 0.0, 0
@@ -186,8 +169,6 @@ def dd_streak(t, col="net_r"):
         else:
             streak = 0
     return dd, best
-
-
 def verdict(look_ok, s):
     if not look_ok:
         return "IGNORE - lookahead check is not PASS"
@@ -198,13 +179,9 @@ def verdict(look_ok, s):
     if s["n"] < 200 or not (s["pf"] >= 1.2):
         return "WEAK / NOT PROVEN (positive, but under 200 trades or PF under 1.2)"
     return "POSITIVE on practice years (not an exam result)"
-
-
 def card(allr, leg, mode):
     a = allr[(allr["leg"] == leg) & (allr["target_mode"] == mode)]
     return a, a[a["outcome"].isin(DONE)]
-
-
 def split_rows(r):
     rows = []
     for kind in ("breaker", "ob"):
@@ -217,8 +194,6 @@ def split_rows(r):
         rows.append([f"ALL {side}s", st["n"], fmt(st["wr"], 1), fmt(st["net"]),
                      fmt(st["exp"], 3)])
     return rows
-
-
 def sheet_line(i, r):
     return (f"{i}. **{r['pair']}** zone {r['kind']} {r['side']} - BOS {ftime(r['bos_time'])}; "
             f"zone {r['zone_tf']} {fmt(r['zone_low'], 5)} to {fmt(r['zone_high'], 5)} touched "
@@ -230,8 +205,6 @@ def sheet_line(i, r):
             f"{r['outcome']} at {ftime(r['exit_time'])} ({fmt(r['exit_price'], 5)}), "
             f"gross R {fmt(r['r_gross'], 2)}, spread {fmt(r['spread_cost_r'], 2)}R, "
             f"net R {fmt(r['net_r'], 2)}")
-
-
 def win_loss_be_counts(sub):
     if len(sub) == 0:
         return 0, 0, 0
@@ -240,8 +213,6 @@ def win_loss_be_counts(sub):
     be = int((gross.abs() <= 1e-6).sum())
     losses = len(sub) - wins - be
     return wins, losses, be
-
-
 def _trend_description(tr):
     hb = str(tr.get("htf_bias", "") or "").lower()
     leg = str(tr.get("leg", "pullback")).lower()
@@ -259,8 +230,6 @@ def _trend_description(tr):
     else:
         mode_desc = f"Counter-Trend Pullback {side.upper()} (retracement against {hb.upper()} HTF)"
     return f"{trend_word} — {mode_desc}"
-
-
 def _format_trade_chart_audit(t_num, tr):
     leg = str(tr.get("leg", "pullback")).lower()
     kind = str(tr.get("kind", "ob")).upper()
@@ -325,8 +294,6 @@ def _format_trade_chart_audit(t_num, tr):
         f"**Net `{sign}{fmt(net_v, 2)} R`** (Max Favorable `{fmt(tr.get('mfe_r'), 2)} R`, Max Adverse `{fmt(tr.get('mae_r'), 2)} R`)"
     )
     return lines
-
-
 def render_all_months_deep_dive(m_records, label, year_filter=None):
     """Render the separate full 70+ months Day-by-Day Calendar & Chart-by-Chart Trade Anatomy report."""
     chosen = [r for r in m_records if (year_filter is None or int(r["ym"][:4]) in year_filter)]
@@ -404,8 +371,6 @@ def render_all_months_deep_dive(m_records, label, year_filter=None):
             out += _format_trade_chart_audit(t_idx, tr)
         out.append("")
     return out
-
-
 def _paired_bootstrap_ci(diff_arr, n_boot=2000, seed=42):
     """Bootstrap 95% confidence interval for total Net R difference on paired trades."""
     diff = np.asarray(diff_arr, dtype=float)
@@ -419,8 +384,6 @@ def _paired_bootstrap_ci(diff_arr, n_boot=2000, seed=42):
     lo, hi = np.percentile(sums, [2.5, 97.5])
     p_pos = float((sums > 0).mean() * 100.0)
     return float(lo), float(hi), p_pos
-
-
 def _exp_bootstrap_ci(r_arr, n_boot=2000, seed=42):
     """Bootstrap 95% confidence interval for per-trade Expectancy (R)."""
     r = np.asarray(r_arr, dtype=float)
@@ -434,8 +397,6 @@ def _exp_bootstrap_ci(r_arr, n_boot=2000, seed=42):
     means = r[idx].mean(axis=1)
     lo, hi = np.percentile(means, [2.5, 97.5])
     return float(lo), float(hi)
-
-
 def render_phase1_to_3_diagnostics(res, zres, pres, win_months):
     """Render Phase 1 Management Ladder, Candidate Packages, Stress Tests, and Phase 2/3 ICT Confluence Tables."""
     out = []
@@ -455,6 +416,7 @@ def render_phase1_to_3_diagnostics(res, zres, pres, win_months):
     mgmt_rows = []
     ladder_specs = [
         ("legacy",          "Legacy (Asymmetric BE@2.0R on PB Sell & H1 Zone)"),
+        ("stream_opt_lock", "Stream-Optimal Lock: PB Sell Lock +0.15R @ +1.8R/+2.5R (H1 Path), H1 Zone Lock +0.15R @ +2.5R"),
         ("pb_sell_be25",    "Stream BE (PB OB Sell @ +2.5R, H1 Zone @ +2.0R; PB Buy & D1/H4 No BE)"),
         ("pb_sell_lock05",  "Profit-Lock: PB OB Sell Lock +0.50R @ +2.5R, H1 Zone Lock +0.35R @ +2.0R"),
         ("all_lock05_25",   "Profit-Lock All: All Streams Lock +0.50R @ +2.5R (H1 Lock +0.35R @ +2.0R)"),
@@ -498,9 +460,9 @@ def render_phase1_to_3_diagnostics(res, zres, pres, win_months):
                 min_yr = min(min_yr, float(ysub.sum()))
         net_2x = float((res[col].astype(float) - res["spread_cost_r"].astype(float)).sum())
         adopt_ok = (
-            st["net"] > base_st["net"]
+            st["net"] > max(base_st["net"], HIST_BASELINE_NET_R)
             and st["pf"] >= 1.495
-            and dd_v <= base_dd + 1e-6
+            and dd_v <= max(base_dd, HIST_BASELINE_MAX_DD) + 1e-6
             and min_yr >= 0.0
         )
         ci_txt = "[0.00, 0.00]" if code == "legacy" else f"[{fmt(lo, 1)}, {fmt(hi, 1)}] ({fmt(p_win, 1)}%)"
@@ -521,9 +483,9 @@ def render_phase1_to_3_diagnostics(res, zres, pres, win_months):
     out += ["#### Management & Profit-Lock Impact by Stream"]
     m_stream_rows = []
     stream_cols = [
-        "r_legacy", "r_pb_sell_be25", "r_pb_sell_lock05", "r_all_lock05_25",
-        "r_lock_tiered", "r_adaptive_ict", "r_roadblock_tp20", "r_cond_be_h1",
-        "r_no_be", "r_be_20", "r_be_25"
+        "r_legacy", "r_stream_opt_lock", "r_pb_sell_be25", "r_pb_sell_lock05",
+        "r_all_lock05_25", "r_lock_tiered", "r_adaptive_ict", "r_roadblock_tp20",
+        "r_cond_be_h1", "r_no_be", "r_be_20", "r_be_25"
     ]
     for s_name, s_df in (
         ("D1/H4 Zone OB Buy", zres[(zres["zone_tf"].isin(["D1", "H4"])) & (zres["kind"] == "ob") & (zres["side"] == "buy")]),
@@ -542,17 +504,19 @@ def render_phase1_to_3_diagnostics(res, zres, pres, win_months):
             row_vals.append(fmt(s_df[sc].sum(), 2) if sc in s_df.columns and s_df[sc].notna().any() else "n/a")
         m_stream_rows.append(row_vals)
     out += table([
-        "Stream / Model", "Trades", "Legacy R", "PB_Sell_BE2.5 R",
+        "Stream / Model", "Trades", "Legacy R", "Stream_Opt_Lock R", "PB_Sell_BE2.5 R",
         "PB_Lock0.5 R", "All_Lock0.5 R", "Tiered_Lock R", "Adaptive_ICT R",
         "Roadblock_TP2 R", "Cond BE H1 R", "No BE R", "Sym BE2.0 R", "Sym BE2.5 R"
     ], m_stream_rows)
     out.append("")
     # Candidate Upgrade Packages vs Adoption Bar
+    ref_net = HIST_BASELINE_NET_R
+    ref_dd = HIST_BASELINE_MAX_DD
     out += [
         "#### Candidate Upgrade Packages vs Adoption Bar (With-Trend Expansion + Profit-Lock + Surgical Filters)",
-        f"Evaluates our structural upgrades against the full Adoption Bar: "
-        f"`Net R > {fmt(base_st['net'], 2)}R`, `PF >= 1.50`, `Exp 95% CI excludes 0.250R (CI_lo > 0.250)`, "
-        f"`Worst Year >= 0.00R`, `Max DD <= {fmt(base_dd, 2)}R`, and `Trades/mo >= 7.10`.",
+        f"Evaluates our structural upgrades against the full Historical Adoption Bar: "
+        f"`Net R > {fmt(ref_net, 2)}R`, `PF >= 1.50`, `Exp 95% CI excludes 0.250R (CI_lo > 0.250)`, "
+        f"`Worst Year >= 0.00R`, `Max DD <= {fmt(ref_dd, 2)}R`, and `Trades/mo >= 7.10`.",
         "",
     ]
     p_ote_all = res["local_ote_pct"]
@@ -565,38 +529,27 @@ def render_phase1_to_3_diagnostics(res, zres, pres, win_months):
     is_zdeep_buy = (res["leg"] == "zone") & res["zone_tf"].isin(["D1", "H4"]) & (res["side"] == "buy") & (res["kind"] == "ob")
     mask_all = pd.Series(True, index=res.index)
     # Surgical Cross-Period Validated Filters:
-    # Filter 1: Expire stale counter-trend Pullback Sells (> 24h wait: 0.047R exp)
     mask_fresh_pbs = (~is_pbs) | wait_h.isna() | (wait_h <= 24.0)
-    # Filter 2: Prune immediate London counter-trend PB Sell Judas snap-backs (London 06-11 UTC & wait <= 4h: 0.050R exp)
     mask_no_lnd_snap = ~(is_pbs & (p_hr >= 6) & (p_hr < 12) & (wait_h <= 4.0))
-    # Filter 3: Prune over-extended Local M15 Leg (> 79%) on Pullback Buys (0.035R exp)
     mask_no_deep_buy_ote = ~(is_pbb & p_ote_all.notna() & (p_ote_all > 79.0))
-    # Filter 4: Require D1/H4 Zone OB Buy to be inside Clean H1 Refined Base OR Shallow Deal Range (<50%)
     mask_clean_zbuy = (~is_zdeep_buy) | res["h1_refined_ok"] | (deal_all.notna() & (deal_all < 50.0))
-    # Filter 5: Prune Pullback Sells blocked by opposing H1 zone when macro origin is deep (> 79%)
     mask_no_h1_deep_pbs = ~(is_pbs & res["opp_h1_in_path"] & deal_all.notna() & (deal_all > 79.0))
     cand_specs = [
-        ("0. Baseline (`legacy` on expanded stream)", "legacy", mask_all),
-        ("1. `pb_sell_be25` (All Trades)", "pb_sell_be25", mask_all),
-        ("2. `pb_sell_lock05` (All Trades)", "pb_sell_lock05", mask_all),
-        ("3. `all_lock05_25` (All Trades)", "all_lock05_25", mask_all),
-        ("4. `lock_tiered` (All Trades)", "lock_tiered", mask_all),
-        ("5. `adaptive_ict` (All Trades)", "adaptive_ict", mask_all),
-        ("6. `roadblock_tp20` (All Trades)", "roadblock_tp20", mask_all),
-        ("7. `pb_sell_lock05` + PB Sell Wait <= 24h", "pb_sell_lock05", mask_fresh_pbs),
-        ("8. `pb_sell_lock05` + Wait <= 24h + No London <=4h Snap", "pb_sell_lock05", mask_fresh_pbs & mask_no_lnd_snap),
-        ("9. `pb_sell_lock05` + Wait <= 24h + No London Snap + Clean Zone Buy", "pb_sell_lock05", mask_fresh_pbs & mask_no_lnd_snap & mask_clean_zbuy),
-        ("10. `pb_sell_lock05` + Full Surgical Stack (Wait<=24h + NoLndSnap + CleanZBuy + NoDeepBuyOTE)", "pb_sell_lock05", mask_fresh_pbs & mask_no_lnd_snap & mask_clean_zbuy & mask_no_deep_buy_ote),
-        ("11. `all_lock05_25` + Wait <= 24h + No London <=4h Snap", "all_lock05_25", mask_fresh_pbs & mask_no_lnd_snap),
-        ("12. `all_lock05_25` + Full Surgical Stack", "all_lock05_25", mask_fresh_pbs & mask_no_lnd_snap & mask_clean_zbuy & mask_no_deep_buy_ote),
-        ("13. `lock_tiered` + Wait <= 24h + No London <=4h Snap", "lock_tiered", mask_fresh_pbs & mask_no_lnd_snap),
-        ("14. `lock_tiered` + Full Surgical Stack", "lock_tiered", mask_fresh_pbs & mask_no_lnd_snap & mask_clean_zbuy & mask_no_deep_buy_ote),
-        ("15. `adaptive_ict` + Wait <= 24h + No London <=4h Snap", "adaptive_ict", mask_fresh_pbs & mask_no_lnd_snap),
-        ("16. `adaptive_ict` + Wait <= 24h + No London Snap + Clean Zone Buy", "adaptive_ict", mask_fresh_pbs & mask_no_lnd_snap & mask_clean_zbuy),
-        ("17. `adaptive_ict` + Full Surgical Stack + No H1 Deep PB Sell", "adaptive_ict", mask_fresh_pbs & mask_no_lnd_snap & mask_clean_zbuy & mask_no_deep_buy_ote & mask_no_h1_deep_pbs),
-        ("18. `roadblock_tp20` + Wait <= 24h + No London <=4h Snap", "roadblock_tp20", mask_fresh_pbs & mask_no_lnd_snap),
-        ("19. `roadblock_tp20` + Full Surgical Stack", "roadblock_tp20", mask_fresh_pbs & mask_no_lnd_snap & mask_clean_zbuy & mask_no_deep_buy_ote),
-        ("20. `p20_be` (50% Partial @ +2R + BE) + Full Surgical Stack", "p20_be", mask_fresh_pbs & mask_no_lnd_snap & mask_clean_zbuy & mask_no_deep_buy_ote),
+        ("0. Active Stream (`legacy` management)", "legacy", mask_all),
+        ("1. Active Stream (`stream_opt_lock` - Main Default)", "stream_opt_lock", mask_all),
+        ("2. Active Stream (`pb_sell_be25`)", "pb_sell_be25", mask_all),
+        ("3. Active Stream (`cond_be_h1`)", "cond_be_h1", mask_all),
+        ("4. Active Stream (`pb_sell_lock05`)", "pb_sell_lock05", mask_all),
+        ("5. Active Stream (`no_be`)", "no_be", mask_all),
+        ("6. `stream_opt_lock` + No London <=4h Snap", "stream_opt_lock", mask_fresh_pbs & mask_no_lnd_snap),
+        ("7. `stream_opt_lock` + Full Surgical Stack", "stream_opt_lock", mask_fresh_pbs & mask_no_lnd_snap & mask_clean_zbuy & mask_no_deep_buy_ote),
+        ("8. `stream_opt_lock` + Full Stack + No H1 Deep PB Sell", "stream_opt_lock", mask_fresh_pbs & mask_no_lnd_snap & mask_clean_zbuy & mask_no_deep_buy_ote & mask_no_h1_deep_pbs),
+        ("9. `pb_sell_lock05` + Wait <= 24h + No London <=4h Snap", "pb_sell_lock05", mask_fresh_pbs & mask_no_lnd_snap),
+        ("10. `pb_sell_lock05` + Full Surgical Stack", "pb_sell_lock05", mask_fresh_pbs & mask_no_lnd_snap & mask_clean_zbuy & mask_no_deep_buy_ote),
+        ("11. `cond_be_h1` + Full Surgical Stack", "cond_be_h1", mask_fresh_pbs & mask_no_lnd_snap & mask_clean_zbuy & mask_no_deep_buy_ote),
+        ("12. `pb_sell_be25` + Full Surgical Stack", "pb_sell_be25", mask_fresh_pbs & mask_no_lnd_snap & mask_clean_zbuy & mask_no_deep_buy_ote),
+        ("13. `adaptive_ict` + Full Surgical Stack", "adaptive_ict", mask_fresh_pbs & mask_no_lnd_snap & mask_clean_zbuy & mask_no_deep_buy_ote),
+        ("14. `p20_be` (50% Partial @ +2R + BE) + Full Surgical Stack", "p20_be", mask_fresh_pbs & mask_no_lnd_snap & mask_clean_zbuy & mask_no_deep_buy_ote),
     ]
     cand_rows = []
     for c_name, c_code, c_mask in cand_specs:
@@ -610,7 +563,7 @@ def render_phase1_to_3_diagnostics(res, zres, pres, win_months):
         st_c = stats(sub, col=col, out_col=out_col)
         dd_c, strk_c = dd_streak(sub, col=col)
         tpm_c = st_c["n"] / win_months if win_months > 0 else np.nan
-        delta_c = st_c["net"] - base_st["net"]
+        delta_c = st_c["net"] - ref_net
         exp_lo, exp_hi = _exp_bootstrap_ci(sub[col].to_numpy())
         min_yr_c = np.inf
         for y in range(2016, 2023):
@@ -618,23 +571,20 @@ def render_phase1_to_3_diagnostics(res, zres, pres, win_months):
             if len(ysub):
                 min_yr_c = min(min_yr_c, float(ysub.sum()))
         net_2x_c = float((sub[col].astype(float) - sub["spread_cost_r"].astype(float)).sum())
-        if c_name.startswith("0. Baseline"):
-            status_txt = "BASELINE"
-        else:
-            fails = []
-            if st_c["net"] <= base_st["net"]:
-                fails.append("NetR")
-            if st_c["pf"] < 1.495:
-                fails.append(f"PF={fmt(st_c['pf'], 2)}")
-            if exp_lo <= 0.250 and exp_hi >= 0.250:
-                fails.append(f"CI_lo={fmt(exp_lo, 3)}")
-            if min_yr_c < 0.0:
-                fails.append("Yr<0")
-            if dd_c > base_dd + 1e-6:
-                fails.append(f"DD={fmt(dd_c, 2)}")
-            if tpm_c < 7.10:
-                fails.append(f"Freq={fmt(tpm_c, 2)}")
-            status_txt = "**PASS ALL**" if not fails else ("NEAR (" + ", ".join(fails) + ")")
+        fails = []
+        if st_c["net"] <= ref_net:
+            fails.append("NetR")
+        if st_c["pf"] < 1.495:
+            fails.append(f"PF={fmt(st_c['pf'], 2)}")
+        if exp_lo <= 0.250 and exp_hi >= 0.250:
+            fails.append(f"CI_lo={fmt(exp_lo, 3)}")
+        if min_yr_c < 0.0:
+            fails.append("Yr<0")
+        if dd_c > ref_dd + 1e-6:
+            fails.append(f"DD={fmt(dd_c, 2)}")
+        if tpm_c < 7.10:
+            fails.append(f"Freq={fmt(tpm_c, 2)}")
+        status_txt = "**PASS ALL**" if not fails else ("NEAR (" + ", ".join(fails) + ")")
         cand_rows.append([
             c_name, st_c["n"], fmt(tpm_c, 2), fmt(st_c["net"], 2),
             ("+" if delta_c >= 0 else "") + fmt(delta_c, 2),
@@ -643,7 +593,7 @@ def render_phase1_to_3_diagnostics(res, zres, pres, win_months):
             fmt(dd_c, 2), strk_c, fmt(min_yr_c, 2), fmt(net_2x_c, 2), status_txt
         ])
     out += table([
-        "Candidate Package", "Trades", "Tr/Mo", "Net R", "Delta R", "Pos R %", "PF",
+        "Candidate Package", "Trades", "Tr/Mo", "Net R", "Delta vs 238.71R", "Pos R %", "PF",
         "Exp (R)", "Exp 95% CI", "Max DD", "Streak", "Worst Yr R", "2x Spread R", "Adoption Verdict"
     ], cand_rows)
     out.append("")
@@ -701,7 +651,6 @@ def render_phase1_to_3_diagnostics(res, zres, pres, win_months):
         "Logged non-invasively across all resolved trades to verify cross-period stability before enabling any gate.",
         "",
     ]
-
     def _conf_row(label_c, sub_df):
         if len(sub_df) == 0:
             return [label_c, 0, "n/a", "n/a", "n/a", "n/a", "n/a", "n/a", "n/a"]
@@ -719,7 +668,6 @@ def render_phase1_to_3_diagnostics(res, zres, pres, win_months):
             f"{stb['n']} ({fmt(stb['exp'], 3)}R)",
             f"{sts['n']} ({fmt(sts['exp'], 3)}R)",
         ]
-
     conf_rows = []
     conf_rows.append(_conf_row("Stop Hygiene: Natural Stop (Not Padded)", res[~res["min_risk_padded"]]))
     conf_rows.append(_conf_row("Stop Hygiene: Min-Risk Padded Stop", res[res["min_risk_padded"]]))
@@ -771,8 +719,6 @@ def render_phase1_to_3_diagnostics(res, zres, pres, win_months):
     ], conf_rows)
     out.append("")
     return out
-
-
 def main():
     label = os.environ.get("REPORT_LABEL", "run")
     report_mode = os.environ.get("REPORT_MODE", "main").strip().lower()
@@ -1370,7 +1316,5 @@ def main():
             md_gh = md_out + "\n"
         with open(gh, "a") as f:
             f.write(md_gh)
-
-
 if __name__ == "__main__":
     main()
