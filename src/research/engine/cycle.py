@@ -443,8 +443,9 @@ class CycleRecorder(MapRecorder):
         raw_stop = edge + buf if up else edge - buf
         stop = raw_stop
         min_risk_padded = False
-        # Stage 1A: min_risk stop padding only on Pullback OB SELL
-        if self._spread > 0.0 and kind == "ob" and up:
+        # Stage 1A: min_risk stop padding on Pullback OB SELL (and optionally PB OB BUY)
+        pad_pb = up or bool(getattr(config, "PB_BUY_MIN_RISK_PADDING", False))
+        if self._spread > 0.0 and kind == "ob" and pad_pb:
             min_risk = (self._spread / float(config.MAX_SPREAD_RISK_RATIO)) * 1.0001
             if abs(entry - stop) < min_risk:
                 if bool(getattr(config, "SKIP_MIN_RISK_PADDED", False)):
@@ -485,6 +486,10 @@ class CycleRecorder(MapRecorder):
         max_local_ote = float(getattr(config, "PB_MAX_LOCAL_OTE_PCT", 0.0) or 0.0)
         if max_local_ote > 0.0 and local_ote_pct is not None and local_ote_pct > max_local_ote:
             self.counts["pb_deep_local_ote_skipped"] += 1
+            return None
+        buy_max_local_ote = float(getattr(config, "PB_BUY_MAX_LOCAL_OTE_PCT", 0.0) or 0.0)
+        if buy_max_local_ote > 0.0 and (not up) and local_ote_pct is not None and local_ote_pct > buy_max_local_ote:
+            self.counts["pb_buy_deep_local_ote_skipped"] += 1
             return None
         if bool(getattr(config, "PB_REQUIRE_FVG_OVERLAP", False)) and not fvg_ov:
             self.counts["pb_no_fvg_overlap_skipped"] += 1
@@ -543,10 +548,11 @@ class CycleRecorder(MapRecorder):
         pb = self._pb
         up = self.ctx["up"]
         if up or bool(getattr(config, "SYM_EXPIRY_48H_BOTH", False)):
+            exp_hours = float(getattr(config, "PB_SELL_EXPIRY_HOURS", 48) or 48) if up else 48.0
             for o in pb["orders"]:
-                if o["end_time"] is None and now - o["placed_time"] >= pd.Timedelta(hours=48):
+                if o["end_time"] is None and now - o["placed_time"] >= pd.Timedelta(hours=exp_hours):
                     o["end_time"] = now
-                    o["end_reason"] = "expired_48h"
+                    o["end_reason"] = "expired_24h" if int(exp_hours) == 24 else "expired_48h"
                     self.counts["orders_expired_48h"] += 1
         if pb["ceiling"] is not None and _beyond(bar.close, pb["ceiling"], up):
             if pb["locked"]:
