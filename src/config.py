@@ -116,6 +116,7 @@ ZONE_CANCEL_PIPS = 150         # cancel a pending zone order if price runs this 
 # --- Phase 1 & 2: Trade Management, Profit-Lock & Adaptive Target Ladder ---
 # Options:
 #   "legacy"          : Baseline asymmetric BE@2.0R (only PB OB Sell & H1 Zone)
+#   "stream_opt_lock" : Stream-Optimal Profit-Lock (+0.15R lock @ 1.8R/2.5R on PB Sell & 2.5R on H1 Zone; No BE on D1/H4 & PB Buy)
 #   "pb_sell_be25"    : Stream BE@2.5R on PB OB Sell & BE@2.0R on H1 Zone; all others No BE
 #   "pb_sell_lock05"  : Profit-Lock +0.50R @ +2.5R on PB Sell & +0.35R @ +2.0R on H1 Zone (No spread loss!)
 #   "all_lock05_25"   : Profit-Lock +0.50R @ +2.5R on All Streams (+0.35R @ +2.0R on H1 Zone)
@@ -129,10 +130,13 @@ ZONE_CANCEL_PIPS = 150         # cancel a pending zone order if price runs this 
 #   "room_tp40"       : Expand Target to +4.0R when HTF dest_room_r >= 5.0R (+ pb_sell_be25)
 #   "zone_tp40_pb25"  : Expand D1/H4 Deep Zone Target to +4.0R + PB Sell BE@2.5R
 #   "cond_be_h1"      : Defensive BE@1.8R ONLY when opp_h1_in_path == True (+ pb_sell_be25)
-MANAGEMENT_MODE = "legacy"
+MANAGEMENT_MODE = "stream_opt_lock"
 # --- Phase 2: Stop Hygiene, H1 Zone Refinement & Destination Room ---
 SKIP_MIN_RISK_PADDED = False       # True = skip tight-stop orders that fail spread ratio instead of padding stop
+ZONE_PAD_STOP_FROM_EDGE = True     # True = pad Zone min_risk from OB far edge so Fill-2 inside OB box is never skipped by spread
+PB_BUY_MIN_RISK_PADDING = False    # True = also pad min_risk on Pullback OB Buy orders (optional)
 ZONE_H1_REFINEMENT = False         # True = refine D1/H4 zones down to clean H1 POI in zone.py
+ZONE_CLEAN_BUY_ONLY = True         # True = skip D1/H4 Zone Buy when not H1-refined AND in Premium (deal_pct >= 50%), preserving fresh zone
 PB_REQUIRE_DEST_ROOM = False       # True = require Pullback 3R target to sit before opposing D1/H4 zone
 PB_DEST_ROOM_BUFFER_R = 0.0        # Extra R buffer before opposing D1/H4 zone edge (0.0R or 0.5R)
 PB_BLOCK_OPPOSING_H1_PATH = False  # True = skip pullback if a fresh opposing H1 zone sits in path to 3R
@@ -141,7 +145,9 @@ ZONE_REQUIRE_DISCOUNT_PREMIUM = False  # True = Zone Buy in lower 50% (Discount)
 PB_REQUIRE_DISCOUNT_PREMIUM = False    # True = Pullback entry must be >= 50% into dealing range
 PB_REQUIRE_OTE = False                 # True = Pullback entry must be in >= 62% OTE zone
 PB_MIN_LOCAL_OTE_PCT = 0.0             # > 0.0 = skip Pullback orders with local_ote_pct < threshold
-PB_MAX_LOCAL_OTE_PCT = 0.0             # > 0.0 = skip Pullback orders with local_ote_pct > threshold (e.g. 79.0)
+PB_MAX_LOCAL_OTE_PCT = 0.0             # > 0.0 = skip Pullback orders with local_ote_pct > threshold (both sides)
+PB_BUY_MAX_LOCAL_OTE_PCT = 79.0        # > 0.0 = skip Pullback OB Buy when local_ote_pct > 79% (over-extended counter-trend knife catch)
+PB_SELL_EXPIRY_HOURS = 24              # Pending order expiry hours for Pullback Sell (24h removes stale 24-48h fills)
 PB_REQUIRE_FVG_OVERLAP = False         # True = M15 OB must overlap an M15 FVG
 PB_REQUIRE_SWEEP_RECLAIM = False       # True = Impulse ceiling must sweep & reclaim a prior liquidity level
 PB_MIN_DISP_BODY_ATR = 0.0             # > 0.0 = require CHoCH displacement candle body >= X * ATR
@@ -151,7 +157,7 @@ SYM_SPENT_ZONE_BOTH = False            # True = apply spent-zone early exit symm
 SYM_EXPIRY_48H_BOTH = False            # True = apply 48h pending order expiry symmetrically to PB Buy and Sell
 # --- Phase 4: Stream Expansion & Portfolio Controls ---
 H1_STREAM_ENABLED = True               # False = cleanly disable H1 continuation stream
-H1_CONTINUATION_EXPANDED = True        # True = fix Bullish CHoCH BOS-arming bug, extend H1 zone window to 96h/48h, allow fresher H1 zone switch
+H1_CONTINUATION_EXPANDED = True        # True = extend H1 zone window to 96h/48h, allow fresher H1 zone switch (with strict M15 BOS)
 ZONE_SYM_BOS_UNLOCK = True             # True = unlock _zbos symmetrically on Bullish D1/H4 zones (fixes z_bos_cleared_by_choch=2964 bottleneck)
 ZONE_UNICORN_BREAKER_ENABLED = True    # True = allow high-win-rate Unicorn (Breaker + FVG overlap) entries inside With-Trend D1/H4 & H1 Zones
 ENFORCE_ONE_AT_A_TIME = False          # True = use kept_1at (one trade at a time per pair) as main scorecard
