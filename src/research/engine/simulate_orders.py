@@ -32,7 +32,7 @@ BE_TRIGGER_R = 2.0
 
 MGMT_PRESETS = {
     "legacy":          {"mode": "legacy",          "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
-    "stream_opt_lock": {"mode": "stream_opt_lock", "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.16},
+    "stream_opt_lock": {"mode": "stream_opt_lock", "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.20},
     "pb_sell_be25":    {"mode": "pb_sell_25",      "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
     "pb_sell_lock05":  {"mode": "pb_sell_lock05",  "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.50},
     "all_lock05_25":   {"mode": "all_lock05_25",   "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.50},
@@ -94,6 +94,7 @@ TRADE_COLS = [
 
 _COPY = ("pullback", "setup", "variant", "kind", "side", "placed_time", "end_time",
          "end_reason", "ceiling", "ceiling_locked", "entry", "stop")
+
 _ZONE_COPY = ("bos_time", "zone_touch_time", "zone_tf", "zone_low", "zone_high",
               "choch_time", "choch_level", "htf_bias", "box_low", "box_high",
               "box_time", "idm_level", "idm_sweep_time")
@@ -122,6 +123,60 @@ def _liq_target(o, fill, risk, sell):
     return None, None
 
 
+def _check_exec_gate(o, touch_time):
+    """Causal fill-time execution gates evaluated at order touch_time.
+    Because these gates run in simulate_order after cycle.py and zone.py have
+    emitted all orders, they never perturb the M15/H1/H4/D1 state machines.
+    Returns a gate reason string if gated out, or None if allowed to fill.
+    """
+    leg = o.get("leg", "pullback")
+    sell = o.get("side") == "sell"
+    kind = o.get("kind")
+    ztf = o.get("zone_tf")
+    placed_time = o.get("placed_time")
+    wait_h = None
+    if placed_time is not None and touch_time is not None:
+        wait_h = (touch_time - placed_time).total_seconds() / 3600.0
+
+    # Gate 1: Fresh Pullback Sell (skip stale >24h pending fills)
+    max_pbs_h = getattr(config, "EXEC_GATE_FRESH_PBS_HOURS", None)
+    if max_pbs_h is not None and float(max_pbs_h) > 0:
+        if leg == "pullback" and sell and wait_h is not None and wait_h > float(max_pbs_h):
+            return "gate_stale_pb_sell"
+
+    # Gate 2: No London <=4h Snap-Back Pullback Sell
+    if getattr(config, "EXEC_GATE_NO_LONDON_SNAP_PBS", False):
+        if leg == "pullback" and sell and placed_time is not None and wait_h is not None:
+            if 6 <= int(placed_time.hour) < 12 and wait_h <= 4.0:
+                return "gate_london_snap_pb_sell"
+
+    # Gate 3: Clean H1-Refined Deep Zone OB Buy in Premium (deal_pct >= 50%)
+    if getattr(config, "EXEC_GATE_CLEAN_DEEP_ZBUY", False):
+        if leg == "zone" and ztf in ("D1", "H4") and kind == "ob" and (not sell):
+            h1_ok = bool(o.get("h1_refined_ok", True))
+            dp = o.get("deal_pct")
+            if (not h1_ok) and dp is not None and float(dp) >= 50.0:
+                return "gate_unrefined_deep_zbuy"
+
+    # Gate 4: Minimum Destination Room to Opposing HTF Zone on Pullback Sell
+    min_room = getattr(config, "EXEC_GATE_MIN_PB_SELL_ROOM_R", None)
+    if min_room is not None and float(min_room) > 0:
+        if leg == "pullback" and sell:
+            rm = o.get("dest_room_r")
+            if rm is not None and float(rm) < float(min_room):
+                return "gate_blocked_pb_sell_room"
+
+    # Gate 5: No NY_AM_KZ Counter-Trend Pullback Sell Deep in Dealing Range (deal_pct >= 50%)
+    if getattr(config, "EXEC_GATE_NO_NY_AM_DEEP_PBS", False):
+        if leg == "pullback" and sell:
+            kz = str(o.get("killzone") or "")
+            dp = o.get("deal_pct")
+            if kz in ("NY_AM", "NY_AM_KZ") and dp is not None and float(dp) >= 50.0:
+                return "gate_ny_am_deep_pb_sell"
+
+    return None
+
+
 def _resolve_mgmt(spec, leg, sell, o, base_rr):
     """Resolve (use_be, be_trig_r, part_trig_r, part_frac, eff_rr, lock_r) for a preset and order."""
     m = spec.get("mode", "all")
@@ -140,14 +195,17 @@ def _resolve_mgmt(spec, leg, sell, o, base_rr):
         return use_be, float(BE_TRIGGER_R), None, 0.0, float(base_rr), 0.0
     if m == "stream_opt_lock":
         # Stream-Optimal Profit-Lock:
-        # 1. D1/H4 Deep Zone & Pullback OB Buy: No BE (preserves 100% of +3R runners)
-        # 2. H1 Continuation Zone: +0.16R lock @ +2.5R (guaranteed positive Net R after spread)
-        # 3. Pullback OB Sell: +0.16R lock @ +1.8R if opp_h1_in_path else +2.5R
+        # 1. D1/H4 Deep Zone OB & Pullback Buy: No BE (preserves 100% of +3R runners)
+        # 2. D1/H4 Zone Breaker: +0.50R lock @ +2.5R (protects high-MFE reversals)
+        # 3. H1 Continuation Zone: +0.35R lock @ +2.5R (guaranteed positive Net R after spread)
+        # 4. Pullback OB Sell: +0.20R lock @ +1.8R if opp_h1_in_path else +2.5R
         if leg == "zone" and o.get("zone_tf") == "H1":
-            return True, 2.5, None, 0.0, float(base_rr), 0.16
+            return True, 2.5, None, 0.0, float(base_rr), 0.35
+        if leg == "zone" and o.get("zone_tf") in ("D1", "H4") and o.get("kind") == "breaker":
+            return True, 2.5, None, 0.0, float(base_rr), 0.50
         if leg == "pullback" and sell and o["kind"] == "ob":
             trig = 1.8 if bool(o.get("opp_h1_in_path", False)) else 2.5
-            return True, trig, None, 0.0, float(base_rr), 0.16
+            return True, trig, None, 0.0, float(base_rr), 0.20
         return False, None, None, 0.0, float(base_rr), 0.0
     if m == "pb_sell_25":
         if leg == "zone" and o.get("zone_tf") == "H1":
@@ -477,6 +535,12 @@ def simulate_order(o, a, spread, pair, mode="static"):
     if sc > float(config.MAX_SPREAD_RISK_RATIO):
         rec["status"] = "skipped_spread"
         return rec
+    if mode == "static":
+        gate_reason = _check_exec_gate(o, rec["touch_time"])
+        if gate_reason is not None:
+            rec["status"] = "skipped_gate"
+            rec["end_reason"] = gate_reason
+            return rec
     base_rr = float(config.RR_STATIC) if o.get("rr") is None else float(o.get("rr"))
     if mode == "liquidity":
         target, tkind = _liq_target(o, fill, risk, sell)
@@ -572,8 +636,10 @@ def tag_trades(recs, flips):
     Call once per scorecard group (leg + target_mode)."""
     filled = [r for r in recs if r["status"] == "filled"]
     filled.sort(key=lambda r: r["fill_time"])
+
     def held(r):
         return FAR if r["outcome"] == "open_at_cutoff" else r["exit_time"]
+
     last_free = None
     for i, r in enumerate(filled):
         et = r["fill_time"]
