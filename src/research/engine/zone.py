@@ -5,16 +5,23 @@ from src import config
 from src.research.engine import cycle as cy
 from src.research.engine import poi as poi_mod
 from src.research.engine.bias import htf_bias
+
 SETTINGS = {"enabled": False, "rules": False, "pip": 0.0001, "spread": 0.0}
 LIQ_CAP = 100
 H1_OPPOSING_HTF_MIN_R = 1.5
 H1_ZONE_MAX_AGE = pd.Timedelta(hours=48)
 H1_SCAN_MAX_DURATION = pd.Timedelta(hours=24)
 H1_ORDER_EXPIRY = pd.Timedelta(hours=24)
+
+
 def _on():
     return bool(SETTINGS["enabled"])
+
+
 def _rules():
     return bool(SETTINGS["enabled"]) and bool(SETTINGS.get("rules", False))
+
+
 class ZoneRecorder(cy.CycleRecorder):
     def __init__(self, log, first_read=None):
         super().__init__(log, first_read)
@@ -46,6 +53,22 @@ class ZoneRecorder(cy.CycleRecorder):
             if not (float(SETTINGS.get("pip", 0.0)) > 0.0
                     and float(SETTINGS.get("spread", 0.0)) > 0.0):
                 raise ValueError("zone rules on: set SETTINGS pip and spread first")
+
+    def _h1_max_age(self):
+        if bool(getattr(config, "H1_CONTINUATION_EXPANDED", False)):
+            return pd.Timedelta(hours=96)
+        return H1_ZONE_MAX_AGE
+
+    def _h1_scan_max(self):
+        if bool(getattr(config, "H1_CONTINUATION_EXPANDED", False)):
+            return pd.Timedelta(hours=48)
+        return H1_SCAN_MAX_DURATION
+
+    def _h1_order_exp(self):
+        if bool(getattr(config, "H1_CONTINUATION_EXPANDED", False)):
+            return pd.Timedelta(hours=36)
+        return H1_ORDER_EXPIRY
+
     def on_bar_close(self, bar, feed):
         if _on():
             if bar.tf == self.ltf:
@@ -61,6 +84,7 @@ class ZoneRecorder(cy.CycleRecorder):
             new_h1 = self.events[n0:]
             if new_h1:
                 self._h1_q.extend(new_h1)
+
     def _swings(self, bar):
         h = float(bar.high)
         l = float(bar.low)
@@ -82,8 +106,10 @@ class ZoneRecorder(cy.CycleRecorder):
                 insort(self._sw_hi, ch)
             if cl == min(lows) and cl < min(lows[:n]) and cl < min(lows[n + 1:]):
                 insort(self._sw_lo, cl)
+
     def _cancel_dist(self):
         return float(config.ZONE_CANCEL_PIPS) * float(SETTINGS["pip"])
+
     def _resolve_fills(self, bar):
         if not self._watch:
             return
@@ -153,11 +179,13 @@ class ZoneRecorder(cy.CycleRecorder):
                 self._h1_end(hsc, now, "zone_spent")
                 self._h1_scan = None
         self._watch = keep
+
     def _watch_orders(self, p, arrival):
         if not self._watch:
             return
         pclose = p.close_time
         cancel = self._cancel_dist()
+        h1_exp = self._h1_order_exp()
         keep = []
         for w in self._watch:
             if w["st"] != "pending":
@@ -168,7 +196,7 @@ class ZoneRecorder(cy.CycleRecorder):
                 keep.append(w)
                 continue
             if (o.get("zone_tf") == "H1" and o["end_time"] is None
-                    and pclose - o["placed_time"] >= H1_ORDER_EXPIRY):
+                    and pclose - o["placed_time"] >= h1_exp):
                 o["end_time"] = pclose
                 o["end_reason"] = "h1_expired_24h"
                 self.counts["h1_orders_expired_24h"] += 1
@@ -202,6 +230,7 @@ class ZoneRecorder(cy.CycleRecorder):
             elif end is None or pclose < end:
                 keep.append(w)
         self._watch = keep
+
     def _h1_bounds_for_zone(self, z, buy_zone):
         p = z["poi"]
         t0 = p.candle_time
@@ -214,8 +243,10 @@ class ZoneRecorder(cy.CycleRecorder):
             k = min(range(len(bars)), key=lambda j: float(bars[j].low))
         else:
             k = max(range(len(bars)), key=lambda j: float(bars[j].high))
+
         def right(b):
             return float(b.close) < float(b.open) if buy_zone else float(b.close) > float(b.open)
+
         pick = k
         if poi_mod.REQUIRE_COLOUR and not right(bars[k]):
             step = -1 if config.WRONG_COLOUR_SEARCH_DIRECTION == "back" else 1
@@ -231,6 +262,7 @@ class ZoneRecorder(cy.CycleRecorder):
                 pick = k
         b = bars[pick]
         return float(b.low), float(b.high)
+
     def _freeze_zones(self):
         if not _rules():
             return super()._freeze_zones()
@@ -250,6 +282,7 @@ class ZoneRecorder(cy.CycleRecorder):
                     z["high"] = h1_hi
                 out.append(z)
         return out
+
     def _zone_touched(self, bar):
         if not _rules():
             return super()._zone_touched(bar)
@@ -267,42 +300,52 @@ class ZoneRecorder(cy.CycleRecorder):
             if hit and (best is None or (near > best[0] if up else near < best[0])):
                 best = (near, z)
         return best[1] if best is not None else None
+
     def _on_m15(self, bar, ev):
         self._ev = ev
         super()._on_m15(bar, ev)
         if _on() and _rules() and self.ltf == "M15":
             if bool(getattr(config, "H1_STREAM_ENABLED", True)):
                 self._h1_step(bar, ev, bar.close_time)
+
     def _start_pullback(self, bar, ev, now):
-        unlock_sell = _rules() and (not self.ctx["up"])
-        self._zbos = unlock_sell
-        self._zbos_time = ev["time"] if unlock_sell else None
+        sym_unlock = bool(getattr(config, "ZONE_SYM_BOS_UNLOCK", False))
+        unlock_bos = _rules() and ((not self.ctx["up"]) or sym_unlock)
+        self._zbos = unlock_bos
+        self._zbos_time = ev["time"] if unlock_bos else None
         super()._start_pullback(bar, ev, now)
+
     def _pull_step(self, bar, ev, now):
         if _on() and self._pb is not None:
             self._zpb_id = self._pb["id"]
             self._zlocked = bool(self._pb["locked"])
         super()._pull_step(bar, ev, now)
+
     def _on_bos(self, ev, now):
         if _on():
             self._mark_bos(ev, now)
         super()._on_bos(ev, now)
+
     def _on_choch_other(self, now):
-        if _on() and self._zbos and (not _rules() or self.ctx["up"]):
+        sym_unlock = bool(getattr(config, "ZONE_SYM_BOS_UNLOCK", False))
+        if _on() and self._zbos and (not _rules() or (self.ctx["up"] and not sym_unlock)):
             self.counts["z_bos_cleared_by_choch"] += 1
             self._zbos = False
             self._zbos_time = None
         super()._on_choch_other(now)
+
     def _check_bias(self, now):
         if (_on() and self.state == cy.SCAN and self._scan is not None
                 and htf_bias(self.bias["D1"], self.bias["H4"]) != self.ctx["bias"]):
             self._zend(self._scan, now, "bias_lost")
         super()._check_bias(now)
+
     def _mark_bos(self, ev, now):
         self._zbos = True
         self._zbos_time = ev["time"]
         self.counts["z_bos_seen"] += 1
         self._log("z_bos", now, direction=ev["direction"])
+
     def _scan_step(self, bar, now):
         if not _on():
             return super()._scan_step(bar, now)
@@ -331,6 +374,7 @@ class ZoneRecorder(cy.CycleRecorder):
             if s["ob"] == "wait_sweep":
                 self._z_try_ob(s, sc, bar, now)
         self._z_event(sc, bar, now)
+
     def _z_event(self, sc, bar, now):
         ev = self._ev
         if ev is None:
@@ -338,6 +382,7 @@ class ZoneRecorder(cy.CycleRecorder):
         lab = ev["label"]
         d = ev["direction"]
         c = self.ctx
+        sym_unlock = bool(getattr(config, "ZONE_SYM_BOS_UNLOCK", False))
         if lab == "BOS" and d == c["choch_dir"]:
             self._mark_bos(ev, now)
         elif lab == "CHoCH" and d == c["other_dir"]:
@@ -345,7 +390,7 @@ class ZoneRecorder(cy.CycleRecorder):
                 self._z_new_choch(sc, bar, ev, now)
             else:
                 self.counts["z_choch_no_bos"] += 1
-            if not c["up"]:
+            if (not c["up"]) or sym_unlock:
                 self._zbos = False
                 self._zbos_time = None
         elif lab == "BOS" and d == c["other_dir"]:
@@ -360,12 +405,13 @@ class ZoneRecorder(cy.CycleRecorder):
                         s["ob"] = "wait_sweep"
                         self.counts["z_idm_set"] += 1
         elif lab == "CHoCH" and d == c["choch_dir"]:
-            if _rules() and (not c["up"]):
+            if _rules() and ((not c["up"]) or sym_unlock):
                 self._mark_bos(ev, now)
             for s in sc["zsetups"]:
                 if s["ob"] == "wait_bos":
                     s["ob"] = "none"
                     self.counts["z_ob_no_bos"] += 1
+
     def _z_new_choch(self, sc, bar, ev, now):
         self._n_z += 1
         box = self._choch_poi(ev)
@@ -376,12 +422,13 @@ class ZoneRecorder(cy.CycleRecorder):
              "choch_low": float(bar.low), "choch_close": float(bar.close),
              "box": box,
              "breaker": breaker, "br": "none", "ob": "none", "idm": None,
-             "idm_sweep_time": None, "bos_time": self._zbos_time}
+             "idm_sweep_time": None, "bos_time": self._zbos_time or sc["touch_time"]}
         sc["zsetups"].append(s)
         self.counts["z_setups"] += 1
         self._log("z_setup", now, setup=s["id"], choch_level=float(s["choch_level"] or 0.0))
-        skip_br_buy = _rules() and self.ltf == "M15" and self.ctx["up"]
-        skip_br_sell = _rules() and (not self.ctx["up"])
+        unicorn_br = bool(getattr(config, "ZONE_UNICORN_BREAKER_ENABLED", False))
+        skip_br_buy = _rules() and self.ltf == "M15" and self.ctx["up"] and not unicorn_br
+        skip_br_sell = _rules() and (not self.ctx["up"]) and not unicorn_br
         if breaker is None:
             self.counts["z_no_breaker"] += 1
         elif skip_br_buy:
@@ -395,12 +442,39 @@ class ZoneRecorder(cy.CycleRecorder):
             self.counts["z_no_choch_box"] += 1
         else:
             s["ob"] = "wait_bos"
+
     def _z_try_breaker(self, s, sc, bar, now):
         p = s["breaker"]
         if p.state != "dead":
             return
         s["br"] = "none"
+        if _rules():
+            tsell = not self.ctx["up"]
+            if (p.dead_time - p.candle_time) > pd.Timedelta(hours=2):
+                self.counts["z_breaker_slow_flip_skipped"] += 1
+                return
+            if p.dead_time > s["choch_time"] + pd.Timedelta(hours=1):
+                self.counts["z_breaker_late_dead_skipped"] += 1
+                return
+            if not (6 <= now.hour < 20):
+                self.counts["z_breaker_session_skipped"] += 1
+                return
+            fvg = self._unicorn_fvg(s, p, now, tsell)
+            if fvg is None:
+                self.counts["z_breaker_no_fvg_skipped"] += 1
+                return
+            entry = p.low if tsell else p.high
+            chk_t = max(p.dead_time, fvg.born_time)
+            if chk_t < now:
+                bars = self.books[self.ltf].window(chk_t, now)
+                if tsell and any(float(b.high) >= entry for b in bars):
+                    self.counts["z_breaker_retraced_skipped"] += 1
+                    return
+                if (not tsell) and any(float(b.low) <= entry for b in bars):
+                    self.counts["z_breaker_retraced_skipped"] += 1
+                    return
         self._zplace(s, sc, "breaker", p, bar, now)
+
     def _z_try_ob(self, s, sc, bar, now):
         tsell = not self.ctx["up"]
         box = s["box"]
@@ -424,6 +498,7 @@ class ZoneRecorder(cy.CycleRecorder):
             if (not tsell) or bool(getattr(config, "SYM_SAME_BAR_SKIP_BOTH", False)):
                 return
         self._zplace(s, sc, "ob", box, bar, now)
+
     def _liq(self, entry, ceiling, tsell):
         if tsell:
             lo = self._sw_lo
@@ -434,6 +509,7 @@ class ZoneRecorder(cy.CycleRecorder):
         a = bisect_right(hi, entry)
         b = bisect_right(hi, ceiling)
         return [float(x) for x in hi[a:b]][:LIQ_CAP]
+
     def _zplace(self, s, sc, kind, p, bar, now):
         tsell = not self.ctx["up"]
         atr = self.atr.value_at(p.candle_time)
@@ -479,7 +555,10 @@ class ZoneRecorder(cy.CycleRecorder):
                 return None
         risk = abs(float(entry) - float(stop))
         dest_room_r = round(abs(ceiling - float(entry)) / risk, 2) if risk > 0 else 99.0
+        opp_h1 = self._opp_h1_zone_in_path(entry, ceiling, tsell)
         local_ote_pct = self._calc_local_ote_pct(entry, s, p, tsell)
+        fvg_ov = self._has_fvg_overlap(p, s, now, tsell)
+        sweep_rec = self._calc_sweep_reclaim(s, p, tsell)
         disp_body_atr, disp_close_pct = self._calc_disp_metrics(s, float(atr))
         ny_h, kz = cy._ny_hour_and_killzone(now)
         if bool(getattr(config, "KILLZONE_ONLY", False)) and kz == "Outside":
@@ -509,6 +588,9 @@ class ZoneRecorder(cy.CycleRecorder):
                  "deal_pct": round(deal_pct, 1) if deal_pct is not None else None,
                  "local_ote_pct": round(local_ote_pct, 1) if local_ote_pct is not None else None,
                  "dest_room_r": dest_room_r,
+                 "opp_h1_in_path": bool(opp_h1),
+                 "fvg_overlap": bool(fvg_ov),
+                 "sweep_reclaim": sweep_rec,
                  "disp_body_atr": disp_body_atr,
                  "disp_close_pct": disp_close_pct,
                  "ny_hour": ny_h,
@@ -522,6 +604,7 @@ class ZoneRecorder(cy.CycleRecorder):
                   entry=order["entry"], stop=order["stop"], setup=s["id"],
                   liq_n=len(order["liq"]))
         return order
+
     def _zend(self, sc, now, reason):
         n = 0
         for o in sc.get("zorders", []):
@@ -531,6 +614,7 @@ class ZoneRecorder(cy.CycleRecorder):
                 n += 1
         self.counts["z_end_" + reason] += 1
         self._log("z_end", now, reason=reason, cancelled=n)
+
     # =========================================================================
     # 1H Continuation Zone Stream (Option A: High-Precision Intraday H1 Zones)
     # =========================================================================
@@ -559,6 +643,7 @@ class ZoneRecorder(cy.CycleRecorder):
         htf_dir = "up" if up else "down"
         zone_side = "buy" if up else "sell"
         choch_dir = "down" if up else "up"
+        expanded = bool(getattr(config, "H1_CONTINUATION_EXPANDED", False))
         # Step 2: Register new H1 Continuation Zones from confirmed pro-trend H1 BOS
         for hev in q:
             if hev["label"] == "BOS" and hev["direction"] == htf_dir:
@@ -579,12 +664,16 @@ class ZoneRecorder(cy.CycleRecorder):
                          "born_time": hev["time"], "ceiling": c_init}
                     self._h1_zones.append(z)
                     self.counts["h1_zones_born"] += 1
-        # Update dynamic impulse ceiling on waiting H1 zones & prune stale (>48h), used, or dead zones
+                    if expanded:
+                        self._h1_bos = True
+                        self._h1_bos_time = hev["time"]
+        # Update dynamic impulse ceiling on waiting H1 zones & prune stale, used, or dead zones
+        max_age = self._h1_max_age()
         alive_zones = []
         for z in self._h1_zones:
             if z["poi"].state == "dead" or z["id"] in self._spent:
                 continue
-            if now - z["born_time"] > H1_ZONE_MAX_AGE:
+            if now - z["born_time"] > max_age:
                 self.counts["h1_zone_expired_48h"] += 1
                 continue
             if up and float(bar.high) > z["ceiling"]:
@@ -598,7 +687,7 @@ class ZoneRecorder(cy.CycleRecorder):
             if ev["label"] == "BOS" and ev["direction"] == choch_dir:
                 self._h1_bos = True
                 self._h1_bos_time = ev["time"]
-            elif (not up) and ev["label"] and ev["label"] == "CHoCH" and ev["direction"] == choch_dir:
+            elif ((not up) or expanded) and ev["label"] and ev["label"] == "CHoCH" and ev["direction"] == choch_dir:
                 self._h1_bos = True
                 self._h1_bos_time = ev["time"]
         # Step 3: Check for first return to a FRESH H1 zone if not currently scanning one
@@ -621,8 +710,30 @@ class ZoneRecorder(cy.CycleRecorder):
                           zone_low=float(touched_z["low"]),
                           zone_high=float(touched_z["high"]),
                           ceiling=float(touched_z["ceiling"]))
+        elif expanded and not self._h1_scan["zorders"] and not self._h1_scan["zsetups"]:
+            touched_z = self._h1_zone_touched(bar, up, now)
+            if touched_z is not None and touched_z["id"] != self._h1_scan["zone"]["id"]:
+                if touched_z["born_time"] > self._h1_scan["zone"]["born_time"]:
+                    self._h1_end(self._h1_scan, now, "switched_newer_h1_zone")
+                    self._n_h1_scan += 1
+                    self._h1_scan = {
+                        "zone": touched_z,
+                        "ceiling": float(touched_z["ceiling"]),
+                        "locked": True,
+                        "pb_id": f"H1C{self._n_h1_scan}",
+                        "touch_time": now,
+                        "zorders": [],
+                        "zsetups": [],
+                    }
+                    self.counts["h1_scan"] += 1
+                    self._log("h1_touch", now, pb=self._h1_scan["pb_id"],
+                              zone=touched_z["id"], zone_tf="H1",
+                              zone_low=float(touched_z["low"]),
+                              zone_high=float(touched_z["high"]),
+                              ceiling=float(touched_z["ceiling"]))
         if self._h1_scan is not None:
             self._h1_scan_step(bar, ev, now, up)
+
     def _h1_zone_touched(self, bar, up, now):
         best = None
         for z in self._h1_zones:
@@ -640,11 +751,13 @@ class ZoneRecorder(cy.CycleRecorder):
             if hit and (best is None or (near > best[0] if up else near < best[0])):
                 best = (near, z)
         return best[1] if best is not None else None
+
     def _h1_scan_step(self, bar, ev, now, up):
         sc = self._h1_scan
         z = sc["zone"]
-        # Expire stale H1 scan if M15 confirmation hasn't completed within 24h of zone touch
-        if now - sc["touch_time"] > H1_SCAN_MAX_DURATION and not sc["zorders"]:
+        expanded = bool(getattr(config, "H1_CONTINUATION_EXPANDED", False))
+        # Expire stale H1 scan if M15 confirmation hasn't completed within scan duration
+        if now - sc["touch_time"] > self._h1_scan_max() and not sc["zorders"]:
             self.counts["h1_scan_expired_24h"] += 1
             self._h1_end(sc, now, "scan_expired_24h")
             self._h1_scan = None
@@ -668,6 +781,8 @@ class ZoneRecorder(cy.CycleRecorder):
             return
         # Step 4: Run M15 confirmation setups inside the H1 zone
         for s in sc["zsetups"]:
+            if s["br"] == "wait":
+                self._h1_try_breaker(s, sc, bar, now, up)
             if s["ob"] == "wait_sweep":
                 self._h1_try_ob(s, sc, bar, now, up)
         if ev is None:
@@ -688,7 +803,7 @@ class ZoneRecorder(cy.CycleRecorder):
                 self._h1_new_choch(sc, bar, ev, now, up)
             else:
                 self.counts["h1_choch_no_bos"] += 1
-            if not up:
+            if (not up) and not expanded:
                 self._h1_bos = False
                 self._h1_bos_time = None
         elif lab == "BOS" and d == other_dir:
@@ -703,7 +818,7 @@ class ZoneRecorder(cy.CycleRecorder):
                         s["ob"] = "wait_sweep"
                         self.counts["h1_idm_set"] += 1
         elif lab == "CHoCH" and d == choch_dir:
-            if not up:
+            if (not up) or expanded:
                 self._h1_bos = True
                 self._h1_bos_time = ev["time"]
             elif self._h1_bos:
@@ -713,23 +828,60 @@ class ZoneRecorder(cy.CycleRecorder):
                 if s["ob"] == "wait_bos":
                     s["ob"] = "none"
                     self.counts["h1_ob_no_bos"] += 1
+
     def _h1_new_choch(self, sc, bar, ev, now, up):
         self._n_z += 1
         box = self._choch_poi(ev)
+        breaker = self.books[self.ltf].choch_breaker.get(ev["time"])
         s = {"id": f"{sc['pb_id']}-Z{self._n_z}", "choch_time": ev["time"],
              "choch_level": cy._num(ev["broken_swing_price"]),
              "choch_open": float(bar.open), "choch_high": float(bar.high),
              "choch_low": float(bar.low), "choch_close": float(bar.close),
              "box": box,
-             "breaker": None, "br": "none", "ob": "none", "idm": None,
-             "idm_sweep_time": None, "bos_time": self._h1_bos_time}
+             "breaker": breaker, "br": "none", "ob": "none", "idm": None,
+             "idm_sweep_time": None, "bos_time": self._h1_bos_time or sc["touch_time"]}
         sc["zsetups"].append(s)
         self.counts["h1_setups"] += 1
         self._log("h1_setup", now, setup=s["id"], choch_level=float(s["choch_level"] or 0.0))
+        if bool(getattr(config, "ZONE_UNICORN_BREAKER_ENABLED", False)) and breaker is not None:
+            s["br"] = "wait"
+            self._h1_try_breaker(s, sc, bar, now, up)
         if box is None:
             self.counts["h1_no_choch_box"] += 1
         else:
             s["ob"] = "wait_bos"
+
+    def _h1_try_breaker(self, s, sc, bar, now, up):
+        p = s["breaker"]
+        if p is None or p.state != "dead":
+            return
+        s["br"] = "none"
+        tsell = not up
+        if (p.dead_time - p.candle_time) > pd.Timedelta(hours=2):
+            self.counts["h1_breaker_slow_flip_skipped"] += 1
+            return
+        if p.dead_time > s["choch_time"] + pd.Timedelta(hours=1):
+            self.counts["h1_breaker_late_dead_skipped"] += 1
+            return
+        if not (6 <= now.hour < 20):
+            self.counts["h1_breaker_session_skipped"] += 1
+            return
+        fvg = self._unicorn_fvg(s, p, now, tsell)
+        if fvg is None:
+            self.counts["h1_breaker_no_fvg_skipped"] += 1
+            return
+        entry = p.low if tsell else p.high
+        chk_t = max(p.dead_time, fvg.born_time)
+        if chk_t < now:
+            bars = self.books[self.ltf].window(chk_t, now)
+            if tsell and any(float(b.high) >= entry for b in bars):
+                self.counts["h1_breaker_retraced_skipped"] += 1
+                return
+            if (not tsell) and any(float(b.low) <= entry for b in bars):
+                self.counts["h1_breaker_retraced_skipped"] += 1
+                return
+        self._h1_place(s, sc, "breaker", p, bar, now, up)
+
     def _h1_try_ob(self, s, sc, bar, now, up):
         tsell = not up
         box = s["box"]
@@ -753,6 +905,7 @@ class ZoneRecorder(cy.CycleRecorder):
             if (not tsell) or bool(getattr(config, "SYM_SAME_BAR_SKIP_BOTH", False)):
                 return
         self._h1_place(s, sc, "ob", box, bar, now, up)
+
     def _h1_blocked_by_opposing_htf_zone(self, entry, risk, tsell):
         need = float(H1_OPPOSING_HTF_MIN_R) * risk
         opp_side = "buy" if tsell else "sell"
@@ -765,6 +918,7 @@ class ZoneRecorder(cy.CycleRecorder):
                     if float(p.low) > entry and (float(p.low) - entry) < need:
                         return True
         return False
+
     def _h1_place(self, s, sc, kind, p, bar, now, up):
         tsell = not up
         # Skip low-liquidity Asian session (00:00 - 05:59 UTC) on H1 continuation placements
@@ -781,13 +935,16 @@ class ZoneRecorder(cy.CycleRecorder):
         if not ahead:
             self.counts["h1_" + kind + "_entry_not_ahead"] += 1
             return None
+        expanded = bool(getattr(config, "H1_CONTINUATION_EXPANDED", False))
+        max_box_mult = 2.00 if expanded else 1.75
+        min_idm_mult = 0.30 if expanded else 0.50
         box_w = float(p.high) - float(p.low)
-        if box_w < 0.25 * float(atr) or box_w > 1.75 * float(atr):
+        if box_w < 0.25 * float(atr) or box_w > max_box_mult * float(atr):
             self.counts["h1_ob_box_size_filtered"] += 1
             return None
-        if s.get("idm") is not None:
+        if kind == "ob" and s.get("idm") is not None:
             idm_dist = (float(entry) - float(s["idm"])) if tsell else (float(s["idm"]) - float(entry))
-            if idm_dist < 0.50 * float(atr):
+            if idm_dist < min_idm_mult * float(atr):
                 self.counts["h1_ob_idm_too_close"] += 1
                 return None
         buf = float(config.STOP_BUFFER_ATR) * float(atr)
@@ -810,7 +967,10 @@ class ZoneRecorder(cy.CycleRecorder):
         ceiling = float(sc["ceiling"])
         z = sc["zone"]
         dest_room_r = round(abs(ceiling - float(entry)) / risk, 2) if risk > 0 else 99.0
+        opp_h1 = self._opp_h1_zone_in_path(entry, ceiling, tsell)
         local_ote_pct = self._calc_local_ote_pct(entry, s, p, tsell)
+        fvg_ov = self._has_fvg_overlap(p, s, now, tsell)
+        sweep_rec = self._calc_sweep_reclaim(s, p, tsell)
         disp_body_atr, disp_close_pct = self._calc_disp_metrics(s, float(atr))
         ny_h, kz = cy._ny_hour_and_killzone(now)
         if bool(getattr(config, "KILLZONE_ONLY", False)) and kz == "Outside":
@@ -839,6 +999,9 @@ class ZoneRecorder(cy.CycleRecorder):
                  "h1_refined_ok": True,
                  "local_ote_pct": round(local_ote_pct, 1) if local_ote_pct is not None else None,
                  "dest_room_r": dest_room_r,
+                 "opp_h1_in_path": bool(opp_h1),
+                 "fvg_overlap": bool(fvg_ov),
+                 "sweep_reclaim": sweep_rec,
                  "disp_body_atr": disp_body_atr,
                  "disp_close_pct": disp_close_pct,
                  "ny_hour": ny_h,
@@ -853,6 +1016,7 @@ class ZoneRecorder(cy.CycleRecorder):
                   entry=order["entry"], stop=order["stop"], setup=s["id"],
                   zone_tf="H1", liq_n=len(order["liq"]))
         return order
+
     def _h1_end(self, sc, now, reason):
         n = 0
         for o in sc.get("zorders", []):
