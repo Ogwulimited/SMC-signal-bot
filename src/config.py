@@ -13,7 +13,7 @@ PAIR_GROUPS = {
     "eurgbp": "eur_cross", "eurjpy": "eur_cross", "eurchf": "eur_cross", "eurcad": "eur_cross",
     "euraud": "eur_cross", "eurnzd": "eur_cross",
     "gbpchf": "gbp_cross", "gbpcad": "gbp_cross", "gbpaud": "gbp_cross", "gbpnzd": "gbp_cross",
-    "audjpy": "jpy_cross", "gbpjpy": "jpy_cross", "nzdjpy": "jpy_cross", "cadjpy": "jpy_cross", "chfjpy": "jpy_cross",
+    "audjpy": "jpy_cross", "gbpjpy": "jpy_cross", "nzdjpy": "nzd_cross" if False else "jpy_cross", "cadjpy": "jpy_cross", "chfjpy": "jpy_cross",
     "audcad": "commodity_cross", "audchf": "commodity_cross", "audnzd": "commodity_cross",
     "nzdcad": "commodity_cross", "nzdchf": "commodity_cross", "cadchf": "commodity_cross"
 }
@@ -116,7 +116,7 @@ ZONE_CANCEL_PIPS = 150         # cancel a pending zone order if price runs this 
 # --- Phase 1 & 2: Trade Management, Profit-Lock & Adaptive Target Ladder ---
 # Options:
 #   "legacy"          : Baseline asymmetric BE@2.0R (only PB OB Sell & H1 Zone)
-#   "stream_opt_lock" : Stream-Optimal Profit-Lock (+0.15R lock @ 1.8R/2.5R on PB Sell & 2.5R on H1 Zone; No BE on D1/H4 & PB Buy)
+#   "stream_opt_lock" : Stream-Optimal Profit-Lock (+0.20R lock @ 1.8R/2.5R on PB Sell, +0.35R @ 2.5R on H1 Zone, +0.50R @ 2.5R on Zone Breaker; No BE on D1/H4 OB & PB Buy)
 #   "pb_sell_be25"    : Stream BE@2.5R on PB OB Sell & BE@2.0R on H1 Zone; all others No BE
 #   "pb_sell_lock05"  : Profit-Lock +0.50R @ +2.5R on PB Sell & +0.35R @ +2.0R on H1 Zone (No spread loss!)
 #   "all_lock05_25"   : Profit-Lock +0.50R @ +2.5R on All Streams (+0.35R @ +2.0R on H1 Zone)
@@ -133,10 +133,10 @@ ZONE_CANCEL_PIPS = 150         # cancel a pending zone order if price runs this 
 MANAGEMENT_MODE = "stream_opt_lock"
 # --- Phase 2: Stop Hygiene, H1 Zone Refinement & Destination Room ---
 SKIP_MIN_RISK_PADDED = False       # True = skip tight-stop orders that fail spread ratio instead of padding stop
-ZONE_PAD_STOP_FROM_EDGE = True     # True = pad Zone min_risk from OB far edge so Fill-2 inside OB box is never skipped by spread
+ZONE_PAD_STOP_FROM_EDGE = False    # False = preserve full mid +/- min_risk stop distance on D1/H4 & H1 Zone OBs
 PB_BUY_MIN_RISK_PADDING = False    # True = also pad min_risk on Pullback OB Buy orders (optional)
 ZONE_H1_REFINEMENT = False         # True = refine D1/H4 zones down to clean H1 POI in zone.py
-ZONE_CLEAN_BUY_ONLY = True         # True = skip D1/H4 Zone Buy when not H1-refined AND in Premium (deal_pct >= 50%), preserving fresh zone
+ZONE_CLEAN_BUY_ONLY = False        # False in zone.py so state machine is unperturbed; gated causally at fill in simulate_orders.py
 PB_REQUIRE_DEST_ROOM = False       # True = require Pullback 3R target to sit before opposing D1/H4 zone
 PB_DEST_ROOM_BUFFER_R = 0.0        # Extra R buffer before opposing D1/H4 zone edge (0.0R or 0.5R)
 PB_BLOCK_OPPOSING_H1_PATH = False  # True = skip pullback if a fresh opposing H1 zone sits in path to 3R
@@ -146,8 +146,8 @@ PB_REQUIRE_DISCOUNT_PREMIUM = False    # True = Pullback entry must be >= 50% in
 PB_REQUIRE_OTE = False                 # True = Pullback entry must be in >= 62% OTE zone
 PB_MIN_LOCAL_OTE_PCT = 0.0             # > 0.0 = skip Pullback orders with local_ote_pct < threshold
 PB_MAX_LOCAL_OTE_PCT = 0.0             # > 0.0 = skip Pullback orders with local_ote_pct > threshold (both sides)
-PB_BUY_MAX_LOCAL_OTE_PCT = 79.0        # > 0.0 = skip Pullback OB Buy when local_ote_pct > 79% (over-extended counter-trend knife catch)
-PB_SELL_EXPIRY_HOURS = 24              # Pending order expiry hours for Pullback Sell (24h removes stale 24-48h fills)
+PB_BUY_MAX_LOCAL_OTE_PCT = 0.0         # 0.0 = do not perturb cycle.py state machine pre-order
+PB_SELL_EXPIRY_HOURS = 48              # Keep 48h in cycle.py state machine; fresh <=24h gated causally at fill in simulate_orders.py
 PB_REQUIRE_FVG_OVERLAP = False         # True = M15 OB must overlap an M15 FVG
 PB_REQUIRE_SWEEP_RECLAIM = False       # True = Impulse ceiling must sweep & reclaim a prior liquidity level
 PB_MIN_DISP_BODY_ATR = 0.0             # > 0.0 = require CHoCH displacement candle body >= X * ATR
@@ -155,6 +155,12 @@ KILLZONE_ONLY = False                  # True = only place orders inside London/
 SYM_SAME_BAR_SKIP_BOTH = False         # True = apply same-bar touch skip symmetrically to both Buy and Sell
 SYM_SPENT_ZONE_BOTH = False            # True = apply spent-zone early exit symmetrically to Zone Buy and Sell
 SYM_EXPIRY_48H_BOTH = False            # True = apply 48h pending order expiry symmetrically to PB Buy and Sell
+# --- Causal Fill-Time Execution Gates (applied in simulate_orders.py without perturbing state machines) ---
+EXEC_GATE_NO_LONDON_SNAP_PBS = True    # Skip Counter-Trend PB Sell placed in London (06-12 UTC) that snaps back to fill in <= 4h
+EXEC_GATE_FRESH_PBS_HOURS = 24.0       # Skip Counter-Trend PB Sell when touch_time - placed_time > 24.0h
+EXEC_GATE_CLEAN_DEEP_ZBUY = True       # Skip D1/H4 Zone OB Buy when not h1_refined_ok AND in Premium (deal_pct >= 50%)
+EXEC_GATE_MIN_PB_SELL_ROOM_R = 3.0     # Skip Counter-Trend PB Sell when opposing HTF zone blocks < 3.0R target
+EXEC_GATE_NO_NY_AM_DEEP_PBS = True     # Skip Counter-Trend PB Sell in NY_AM_KZ when deep in dealing range (deal_pct >= 50%)
 # --- Phase 4: Stream Expansion & Portfolio Controls ---
 H1_STREAM_ENABLED = True               # False = cleanly disable H1 continuation stream
 H1_CONTINUATION_EXPANDED = True        # True = extend H1 zone window to 96h/48h, allow fresher H1 zone switch (with strict M15 BOS)
