@@ -75,7 +75,7 @@ SPREAD_PRICE = {
     "nzdcad": 0.00020,
     "nzdchf": 0.00020,
     "cadjpy": 0.020,
-    "cadchf": 0.00020,
+    "cadchf": 0.020,
     "chfjpy": 0.020,
 }
 MAX_SPREAD_RISK_RATIO = 0.15
@@ -116,7 +116,7 @@ ZONE_CANCEL_PIPS = 150         # cancel a pending zone order if price runs this 
 # --- Phase 1 & 2: Trade Management, Profit-Lock & Adaptive Target Ladder ---
 # Options:
 #   "legacy"          : Baseline asymmetric BE@2.0R (only PB OB Sell & H1 Zone)
-#   "stream_opt_lock" : Stream-Optimal Profit-Lock (+0.20R lock @ 1.8R/2.5R on PB Sell, +0.35R @ 2.5R on H1 Zone, +0.50R @ 2.5R on Zone Breaker; No BE on D1/H4 OB & PB Buy)
+#   "stream_opt_lock" : Stream-Optimal Profit-Lock (+0.16R lock @ 1.8R/2.0R on PB Sell, +0.16R @ 2.0R on D1/H4 OB Buy, +0.35R @ 2.5R on H1 Zone; No BE on D1/H4 OB Sell & PB Buy)
 #   "pb_sell_be25"    : Stream BE@2.5R on PB OB Sell & BE@2.0R on H1 Zone; all others No BE
 #   "pb_sell_lock05"  : Profit-Lock +0.50R @ +2.5R on PB Sell & +0.35R @ +2.0R on H1 Zone (No spread loss!)
 #   "all_lock05_25"   : Profit-Lock +0.50R @ +2.5R on All Streams (+0.35R @ +2.0R on H1 Zone)
@@ -161,9 +161,11 @@ EXEC_GATE_FRESH_PBS_HOURS = 24.0       # Skip Counter-Trend PB Sell when touch_t
 EXEC_GATE_CLEAN_DEEP_ZBUY = True       # Skip D1/H4 Zone OB Buy when not h1_refined_ok AND in Premium (deal_pct >= 50%)
 EXEC_GATE_MIN_PB_SELL_ROOM_R = 3.0     # Skip Counter-Trend PB Sell when opposing HTF zone blocks < 3.0R target
 EXEC_GATE_NO_NY_AM_DEEP_PBS = True     # Skip Counter-Trend PB Sell in NY_AM_KZ when deep in dealing range (deal_pct >= 50%)
+EXEC_GATE_PB_BUY_TIGHT_ROOM = True     # Skip Counter-Trend PB Buy when opposing HTF zone sits in tight 3.0R - 4.5R band
+EXEC_GATE_MAX_PB_BUY_LOCAL_OTE = 79.0  # Skip Counter-Trend PB Buy when local_ote_pct > 79% without FVG overlap
 # --- Phase 4: Stream Expansion & Portfolio Controls ---
 H1_STREAM_ENABLED = True               # False = cleanly disable H1 continuation stream
-H1_CONTINUATION_EXPANDED = True        # True = extend H1 zone window to 96h/48h, allow fresher H1 zone switch (with strict M15 BOS)
+H1_CONTINUATION_EXPANDED = False       # False = strict 48h fresh H1 zone / 24h scan / 0.50 ATR IDM (produces +8.1R to +9.1R on H1 stream)
 ZONE_SYM_BOS_UNLOCK = True             # True = unlock _zbos symmetrically on Bullish D1/H4 zones (fixes z_bos_cleared_by_choch=2964 bottleneck)
 ZONE_UNICORN_BREAKER_ENABLED = True    # True = allow high-win-rate Unicorn (Breaker + FVG overlap) entries inside With-Trend D1/H4 & H1 Zones
 ENFORCE_ONE_AT_A_TIME = False          # True = use kept_1at (one trade at a time per pair) as main scorecard
