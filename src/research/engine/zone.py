@@ -687,12 +687,9 @@ class ZoneRecorder(cy.CycleRecorder):
                 z["ceiling"] = float(bar.low)
             alive_zones.append(z)
         self._h1_zones = alive_zones
-        # Track genuine counter-trend M15 BOS/CHoCH that precedes or accompanies a return into the H1 zone
+        # Track counter-trend M15 BOS/CHoCH timestamps for telemetry
         if ev is not None:
-            if ev["label"] == "BOS" and ev["direction"] == choch_dir:
-                self._h1_bos = True
-                self._h1_bos_time = ev["time"]
-            elif (not up) and ev["label"] == "CHoCH" and ev["direction"] == choch_dir:
+            if ev["label"] in ("BOS", "CHoCH") and ev["direction"] == choch_dir:
                 self._h1_bos = True
                 self._h1_bos_time = ev["time"]
         # Step 3: Check for first return to a FRESH H1 zone if not currently scanning one
@@ -801,13 +798,7 @@ class ZoneRecorder(cy.CycleRecorder):
             if self.state == cy.SCAN and self._scan is not None and self._zbos:
                 self.counts["h1_duplicate_with_htf_zone_skipped"] += 1
                 return
-            if self._h1_bos and self._h1_bos_time is not None:
-                self._h1_new_choch(sc, bar, ev, now, up)
-            else:
-                self.counts["h1_choch_no_bos"] += 1
-            if not up:
-                self._h1_bos = False
-                self._h1_bos_time = None
+            self._h1_new_choch(sc, bar, ev, now, up)
         elif lab == "BOS" and d == other_dir:
             for s in sc["zsetups"]:
                 if s["ob"] == "wait_bos" and s["choch_time"] < ev["time"]:
@@ -820,12 +811,8 @@ class ZoneRecorder(cy.CycleRecorder):
                         s["ob"] = "wait_sweep"
                         self.counts["h1_idm_set"] += 1
         elif lab == "CHoCH" and d == choch_dir:
-            if not up:
-                self._h1_bos = True
-                self._h1_bos_time = ev["time"]
-            elif self._h1_bos:
-                self._h1_bos = False
-                self._h1_bos_time = None
+            self._h1_bos = True
+            self._h1_bos_time = ev["time"]
             for s in sc["zsetups"]:
                 if s["ob"] == "wait_bos":
                     s["ob"] = "none"
@@ -968,6 +955,12 @@ class ZoneRecorder(cy.CycleRecorder):
             return None
         ceiling = float(sc["ceiling"])
         z = sc["zone"]
+        z_anchor = float(z["high"]) if tsell else float(z["low"])
+        span = abs(ceiling - z_anchor)
+        if span > 0:
+            deal_pct = ((float(entry) - ceiling) / span) * 100.0 if tsell else ((ceiling - float(entry)) / span) * 100.0
+        else:
+            deal_pct = None
         dest_room_r = round(abs(ceiling - float(entry)) / risk, 2) if risk > 0 else 99.0
         opp_h1 = self._opp_h1_zone_in_path(entry, ceiling, tsell)
         local_ote_pct = self._calc_local_ote_pct(entry, s, p, tsell)
@@ -999,6 +992,7 @@ class ZoneRecorder(cy.CycleRecorder):
                  "idm_sweep_time": s.get("idm_sweep_time"),
                  "zone_id": z["id"],
                  "h1_refined_ok": True,
+                 "deal_pct": round(deal_pct, 1) if deal_pct is not None else None,
                  "local_ote_pct": round(local_ote_pct, 1) if local_ote_pct is not None else None,
                  "dest_room_r": dest_room_r,
                  "opp_h1_in_path": bool(opp_h1),
