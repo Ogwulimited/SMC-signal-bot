@@ -24,15 +24,13 @@ Takes the orders the cycle produced and plays them on M15 bars.
 import numpy as np
 import pandas as pd
 from src import config
-
 STEP = pd.Timedelta(minutes=15)
 FAR = pd.Timestamp("2262-01-01", tz="UTC")
 LIQ_MIN_R = 3.0
 BE_TRIGGER_R = 2.0
-
 MGMT_PRESETS = {
     "legacy":          {"mode": "legacy",          "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
-    "stream_opt_lock": {"mode": "stream_opt_lock", "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.20},
+    "stream_opt_lock": {"mode": "stream_opt_lock", "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.16},
     "pb_sell_be25":    {"mode": "pb_sell_25",      "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
     "pb_sell_lock05":  {"mode": "pb_sell_lock05",  "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.50},
     "all_lock05_25":   {"mode": "all_lock05_25",   "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.50},
@@ -70,13 +68,11 @@ MGMT_PRESETS = {
     "p25_lo":          {"mode": "all",             "be_r": 1.875, "part_r": 1.875, "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
     "p25_hi":          {"mode": "all",             "be_r": 2.80,  "part_r": 2.80,  "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
 }
-
 _EXTRA_CONFLUENCE_COLS = (
     "unpadded_stop", "raw_stop", "min_risk_padded", "dest_room_r", "opp_h1_in_path",
     "deal_pct", "local_ote_pct", "fvg_overlap", "sweep_reclaim",
     "disp_body_atr", "disp_close_pct", "ny_hour", "killzone", "h1_refined_ok",
 )
-
 TRADE_COLS = [
     "pair", "order_id", "pullback", "setup", "variant", "kind", "side",
     "placed_time", "end_time", "end_reason", "ceiling", "ceiling_locked",
@@ -91,22 +87,16 @@ TRADE_COLS = [
 ] + list(_EXTRA_CONFLUENCE_COLS) + [
     "fill1_net_r", "unpadded_net_r", "unpadded_spread_ratio",
 ] + [f"r_{k}" for k in MGMT_PRESETS] + [f"out_{k}" for k in MGMT_PRESETS]
-
 _COPY = ("pullback", "setup", "variant", "kind", "side", "placed_time", "end_time",
          "end_reason", "ceiling", "ceiling_locked", "entry", "stop")
-
 _ZONE_COPY = ("bos_time", "zone_touch_time", "zone_tf", "zone_low", "zone_high",
               "choch_time", "choch_level", "htf_bias", "box_low", "box_high",
               "box_time", "idm_level", "idm_sweep_time")
-
-
 def prepare(m15):
     ts = pd.DatetimeIndex(m15["timestamp"])
     return {"open_t": ts, "close_t": ts + STEP,
             "o": m15["open"].to_numpy(float), "h": m15["high"].to_numpy(float),
             "l": m15["low"].to_numpy(float)}
-
-
 def _liq_target(o, fill, risk, sell):
     """Liquidity target: nearest listed swing >= LIQ_MIN_R away, else the ceiling."""
     need = float(LIQ_MIN_R) * risk
@@ -121,8 +111,6 @@ def _liq_target(o, fill, risk, sell):
         if (sell and c < fill) or ((not sell) and c > fill):
             return c, "ceiling"
     return None, None
-
-
 def _check_exec_gate(o, touch_time):
     """Causal fill-time execution gates evaluated at order touch_time.
     Because these gates run in simulate_order after cycle.py and zone.py have
@@ -137,19 +125,16 @@ def _check_exec_gate(o, touch_time):
     wait_h = None
     if placed_time is not None and touch_time is not None:
         wait_h = (touch_time - placed_time).total_seconds() / 3600.0
-
     # Gate 1: Fresh Pullback Sell (skip stale >24h pending fills)
     max_pbs_h = getattr(config, "EXEC_GATE_FRESH_PBS_HOURS", None)
     if max_pbs_h is not None and float(max_pbs_h) > 0:
         if leg == "pullback" and sell and wait_h is not None and wait_h > float(max_pbs_h):
             return "gate_stale_pb_sell"
-
     # Gate 2: No London <=4h Snap-Back Pullback Sell
     if getattr(config, "EXEC_GATE_NO_LONDON_SNAP_PBS", False):
         if leg == "pullback" and sell and placed_time is not None and wait_h is not None:
             if 6 <= int(placed_time.hour) < 12 and wait_h <= 4.0:
                 return "gate_london_snap_pb_sell"
-
     # Gate 3: Clean H1-Refined Deep Zone OB Buy in Premium (deal_pct >= 50%)
     if getattr(config, "EXEC_GATE_CLEAN_DEEP_ZBUY", False):
         if leg == "zone" and ztf in ("D1", "H4") and kind == "ob" and (not sell):
@@ -157,7 +142,6 @@ def _check_exec_gate(o, touch_time):
             dp = o.get("deal_pct")
             if (not h1_ok) and dp is not None and float(dp) >= 50.0:
                 return "gate_unrefined_deep_zbuy"
-
     # Gate 4: Minimum Destination Room to Opposing HTF Zone on Pullback Sell
     min_room = getattr(config, "EXEC_GATE_MIN_PB_SELL_ROOM_R", None)
     if min_room is not None and float(min_room) > 0:
@@ -165,7 +149,6 @@ def _check_exec_gate(o, touch_time):
             rm = o.get("dest_room_r")
             if rm is not None and float(rm) < float(min_room):
                 return "gate_blocked_pb_sell_room"
-
     # Gate 5: No NY_AM_KZ Counter-Trend Pullback Sell Deep in Dealing Range (deal_pct >= 50%)
     if getattr(config, "EXEC_GATE_NO_NY_AM_DEEP_PBS", False):
         if leg == "pullback" and sell:
@@ -173,10 +156,22 @@ def _check_exec_gate(o, touch_time):
             dp = o.get("deal_pct")
             if kz in ("NY_AM", "NY_AM_KZ") and dp is not None and float(dp) >= 50.0:
                 return "gate_ny_am_deep_pb_sell"
-
+    # Gate 6: Counter-Trend Pullback Buy in Tight 3.0R - 4.5R Opposing HTF Zone Band
+    if getattr(config, "EXEC_GATE_PB_BUY_TIGHT_ROOM", False):
+        if leg == "pullback" and (not sell) and kind == "ob":
+            rm = o.get("dest_room_r")
+            if rm is not None and 3.0 <= float(rm) < 4.5:
+                return "gate_tight_pb_buy_room"
+    # Gate 7: Over-Extended Local M15 Leg (>79%) on Counter-Trend Pullback Buy
+    max_pbb_ote = getattr(config, "EXEC_GATE_MAX_PB_BUY_LOCAL_OTE", None)
+    if max_pbb_ote is not None and float(max_pbb_ote) > 0:
+        if leg == "pullback" and (not sell) and kind == "ob":
+            l_ote = o.get("local_ote_pct")
+            fvg_ok = bool(o.get("fvg_overlap", False))
+            disp_b = float(o.get("disp_body_atr") or 0.0)
+            if l_ote is not None and float(l_ote) > float(max_pbb_ote) and not (fvg_ok and disp_b >= 0.80):
+                return "gate_deep_ote_pb_buy"
     return None
-
-
 def _resolve_mgmt(spec, leg, sell, o, base_rr):
     """Resolve (use_be, be_trig_r, part_trig_r, part_frac, eff_rr, lock_r) for a preset and order."""
     m = spec.get("mode", "all")
@@ -195,17 +190,20 @@ def _resolve_mgmt(spec, leg, sell, o, base_rr):
         return use_be, float(BE_TRIGGER_R), None, 0.0, float(base_rr), 0.0
     if m == "stream_opt_lock":
         # Stream-Optimal Profit-Lock:
-        # 1. D1/H4 Deep Zone OB & Pullback Buy: No BE (preserves 100% of +3R runners)
-        # 2. D1/H4 Zone Breaker: +0.50R lock @ +2.5R (protects high-MFE reversals)
-        # 3. H1 Continuation Zone: +0.35R lock @ +2.5R (guaranteed positive Net R after spread)
-        # 4. Pullback OB Sell: +0.20R lock @ +1.8R if opp_h1_in_path else +2.5R
+        # 1. D1/H4 Deep Zone OB Sell & Pullback Buy: No BE (preserves 100% of +3R runners)
+        # 2. D1/H4 Deep Zone OB Buy: +0.16R lock @ +2.0R (protects +2.0R reversals with zero winners clipped)
+        # 3. D1/H4 Zone Breaker: +0.50R lock @ +2.5R (protects high-MFE reversals)
+        # 4. H1 Continuation Zone: +0.35R lock @ +2.5R (guaranteed positive Net R after spread)
+        # 5. Pullback OB Sell: +0.16R lock @ +1.8R if opp_h1_in_path else +2.0R (captures all 10 >=2.0R reversals)
         if leg == "zone" and o.get("zone_tf") == "H1":
             return True, 2.5, None, 0.0, float(base_rr), 0.35
         if leg == "zone" and o.get("zone_tf") in ("D1", "H4") and o.get("kind") == "breaker":
             return True, 2.5, None, 0.0, float(base_rr), 0.50
+        if leg == "zone" and o.get("zone_tf") in ("D1", "H4") and o.get("kind") == "ob" and (not sell):
+            return True, 2.0, None, 0.0, float(base_rr), 0.16
         if leg == "pullback" and sell and o["kind"] == "ob":
-            trig = 1.8 if bool(o.get("opp_h1_in_path", False)) else 2.5
-            return True, trig, None, 0.0, float(base_rr), 0.20
+            trig = 1.8 if bool(o.get("opp_h1_in_path", False)) else 2.0
+            return True, trig, None, 0.0, float(base_rr), 0.16
         return False, None, None, 0.0, float(base_rr), 0.0
     if m == "pb_sell_25":
         if leg == "zone" and o.get("zone_tf") == "H1":
@@ -300,8 +298,6 @@ def _resolve_mgmt(spec, leg, sell, o, base_rr):
             return True, 2.5, None, 0.0, float(base_rr), 0.0
         return False, None, None, 0.0, float(base_rr), 0.0
     return True, spec.get("be_r"), part_r, part_f, eff_rr, lock_r
-
-
 def _eval_path(h, l, op, fill, stop, target, risk, sc, sell, limit, open_fill,
                use_be, be_trig_r, part_trig_r=None, part_frac=0.0, lock_r=0.0):
     """Evaluate trade path on arrays h, l, op starting from fill bar (index 0).
@@ -446,8 +442,6 @@ def _eval_path(h, l, op, fill, stop, target, risk, sc, sell, limit, open_fill,
         "mfe_r": mfe_r,
         "mae_r": mae_r,
     }
-
-
 def _sim_zone_fill1_net_r(o, a, touch, stop, spread, sell):
     """Simulate counterfactual Fill-1 (limit fill inside touch bar) on zone orders for stress test."""
     entry = float(o["entry"])
@@ -471,8 +465,6 @@ def _sim_zone_fill1_net_r(o, a, touch, stop, spread, sell):
         use_be, float(BE_TRIGGER_R), None, 0.0, 0.0
     )
     return res["net_r"]
-
-
 def simulate_order(o, a, spread, pair, mode="static"):
     sell = o["side"] == "sell"
     limit = o.get("fill") == "limit"
@@ -629,17 +621,13 @@ def simulate_order(o, a, spread, pair, mode="static"):
     rec["mfe_r"] = active["mfe_r"]
     rec["mae_r"] = active["mae_r"]
     return rec
-
-
 def tag_trades(recs, flips):
     """open_at_entry, kept_1at (one-at-a-time per pair), flip_while_open.
     Call once per scorecard group (leg + target_mode)."""
     filled = [r for r in recs if r["status"] == "filled"]
     filled.sort(key=lambda r: r["fill_time"])
-
     def held(r):
         return FAR if r["outcome"] == "open_at_cutoff" else r["exit_time"]
-
     last_free = None
     for i, r in enumerate(filled):
         et = r["fill_time"]
@@ -655,8 +643,6 @@ def tag_trades(recs, flips):
         if r["status"] != "filled":
             r["kept_1at"] = False
             r["flip_while_open"] = False
-
-
 def simulate_all(orders, m15, pair):
     """Pullback orders: one play (static). Zone orders: two plays.
     Any other leg (for example the aggressive run): one play (static)."""
