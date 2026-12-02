@@ -115,21 +115,22 @@ ZONE_CANCEL_PIPS = 150         # cancel a pending zone order if price runs this 
 # ======================================================================
 # --- Phase 1 & 2: Trade Management, Profit-Lock & Adaptive Target Ladder ---
 # Options:
-#   "legacy"          : Baseline asymmetric BE@2.0R (only PB OB Sell & H1 Zone)
-#   "stream_opt_lock" : Stream-Optimal Profit-Lock (+0.16R lock @ 1.8R/2.0R on PB Sell, +0.16R @ 2.0R on D1/H4 OB Buy, +0.35R @ 2.5R on H1 Zone; No BE on D1/H4 OB Sell & PB Buy)
-#   "pb_sell_be25"    : Stream BE@2.5R on PB OB Sell & BE@2.0R on H1 Zone; all others No BE
-#   "pb_sell_lock05"  : Profit-Lock +0.50R @ +2.5R on PB Sell & +0.35R @ +2.0R on H1 Zone (No spread loss!)
-#   "all_lock05_25"   : Profit-Lock +0.50R @ +2.5R on All Streams (+0.35R @ +2.0R on H1 Zone)
-#   "lock_tiered"     : Tiered Profit-Lock (+0.35R @ +2.0R on PB Sell/H1, +1.0R @ +2.5R on All Streams)
-#   "adaptive_ict"    : Adaptive +2.0R TP on Deep Local Leg (>79%) / Tight H1 Roadblock + Profit-Lock
-#   "roadblock_tp20"  : Scale TP to +2.0R when opp_h1_in_path or dest_room_r < 3.5R + Profit-Lock
-#   "no_be"           : Pure static 1:3 on all streams (no break-even)
-#   "runner_p20_40"   : 50% Partial at +2.0R + BE@2.0R, 50% Runner to +4.0R
-#   "runner_p25_45"   : 50% Partial at +2.5R + BE@2.5R, 50% Runner to +4.5R
-#   "room_tp35"       : Expand Target to +3.5R when HTF dest_room_r >= 4.5R (+ pb_sell_be25)
-#   "room_tp40"       : Expand Target to +4.0R when HTF dest_room_r >= 5.0R (+ pb_sell_be25)
-#   "zone_tp40_pb25"  : Expand D1/H4 Deep Zone Target to +4.0R + PB Sell BE@2.5R
-#   "cond_be_h1"      : Defensive BE@1.8R ONLY when opp_h1_in_path == True (+ pb_sell_be25)
+#   "legacy"               : Baseline asymmetric BE@2.0R (only PB OB Sell & H1 Zone)
+#   "stream_opt_lock"      : Stream-Optimal Profit-Lock (+0.16R lock @ 1.8R/2.0R on PB Sell, +0.16R @ 2.0R on D1/H4 OB Buy, +0.35R @ 2.5R on H1 Zone; No BE on D1/H4 OB Sell & PB Buy)
+#   "stream_opt_roadblock" : Roadblock-Adaptive Profit-Lock: lock +0.35R @ 1.8R if opposing H1 roadblock, else standard stream_opt_lock
+#   "pb_sell_be25"         : Stream BE@2.5R on PB OB Sell & BE@2.0R on H1 Zone; all others No BE
+#   "pb_sell_lock05"       : Profit-Lock +0.50R @ +2.5R on PB Sell & +0.35R @ +2.0R on H1 Zone (No spread loss!)
+#   "all_lock05_25"        : Profit-Lock +0.50R @ +2.5R on All Streams (+0.35R @ +2.0R on H1 Zone)
+#   "lock_tiered"          : Tiered Profit-Lock (+0.35R @ +2.0R on PB Sell/H1, +1.0R @ +2.5R on All Streams)
+#   "adaptive_ict"         : Adaptive +2.0R TP on Deep Local Leg (>79%) / Tight H1 Roadblock + Profit-Lock
+#   "roadblock_tp20"       : Scale TP to +2.0R when opp_h1_in_path or dest_room_r < 3.5R + Profit-Lock
+#   "no_be"                : Pure static 1:3 on all streams (no break-even)
+#   "runner_p20_40"        : 50% Partial at +2.0R + BE@2.0R, 50% Runner to +4.0R
+#   "runner_p25_45"        : 50% Partial at +2.5R + BE@2.5R, 50% Runner to +4.5R
+#   "room_tp35"            : Expand Target to +3.5R when HTF dest_room_r >= 4.5R (+ pb_sell_be25)
+#   "room_tp40"            : Expand Target to +4.0R when HTF dest_room_r >= 5.0R (+ pb_sell_be25)
+#   "zone_tp40_pb25"       : Expand D1/H4 Deep Zone Target to +4.0R + PB Sell BE@2.5R
+#   "cond_be_h1"           : Defensive BE@1.8R ONLY when opp_h1_in_path == True (+ pb_sell_be25)
 MANAGEMENT_MODE = "stream_opt_lock"
 # --- Phase 2: Stop Hygiene, H1 Zone Refinement & Destination Room ---
 SKIP_MIN_RISK_PADDED = False       # True = skip tight-stop orders that fail spread ratio instead of padding stop
@@ -158,8 +159,10 @@ SYM_EXPIRY_48H_BOTH = False            # True = apply 48h pending order expiry s
 # --- Causal Fill-Time Execution Gates (applied in simulate_orders.py without perturbing state machines) ---
 EXEC_GATE_NO_LONDON_SNAP_PBS = True    # Skip Counter-Trend PB Sell placed in London (06-12 UTC) that snaps back to fill in <= 4h
 EXEC_GATE_FRESH_PBS_HOURS = 24.0       # Skip Counter-Trend PB Sell when touch_time - placed_time > 24.0h
+EXEC_GATE_FRESH_PB_ALL_HOURS = 0.0     # > 0.0 = skip any Pullback (Buy or Sell) when touch_time - placed_time > X hours (0.0 = disabled)
 EXEC_GATE_CLEAN_DEEP_ZBUY = True       # Skip D1/H4 Zone OB Buy when not h1_refined_ok AND in Premium (deal_pct >= 50%)
 EXEC_GATE_MIN_PB_SELL_ROOM_R = 3.0     # Skip Counter-Trend PB Sell when opposing HTF zone blocks < 3.0R target
+EXEC_GATE_MIN_PB_ALL_ROOM_R = 0.0      # > 0.0 = skip any Pullback (Buy or Sell) when opposing HTF zone blocks < X target room (0.0 = disabled)
 EXEC_GATE_NO_NY_AM_DEEP_PBS = True     # Skip Counter-Trend PB Sell in NY_AM_KZ when deep in dealing range (deal_pct >= 50%)
 EXEC_GATE_PB_BUY_TIGHT_ROOM = True     # Skip Counter-Trend PB Buy when opposing HTF zone sits in tight 3.0R - 4.5R band
 EXEC_GATE_MAX_PB_BUY_LOCAL_OTE = 79.0  # Skip Counter-Trend PB Buy when local_ote_pct > 79% without FVG overlap
@@ -169,3 +172,12 @@ H1_CONTINUATION_EXPANDED = False       # False = strict 48h fresh H1 zone / 24h 
 ZONE_SYM_BOS_UNLOCK = True             # True = unlock _zbos symmetrically on Bullish D1/H4 zones (fixes z_bos_cleared_by_choch=2964 bottleneck)
 ZONE_UNICORN_BREAKER_ENABLED = True    # True = allow high-win-rate Unicorn (Breaker + FVG overlap) entries inside With-Trend D1/H4 & H1 Zones
 ENFORCE_ONE_AT_A_TIME = False          # True = use kept_1at (one trade at a time per pair) as main scorecard
+
+# --- SMC Bottleneck Upgrade Controls (D1 Macro Retracement & Direct MSS/FVG Entries) ---
+D1_RETRACE_KEEP_SCAN = False           # True = retain scan_mode when H4 retraces into fresh D1 OB (preserves macro D1 bias)
+D1_RETRACE_KEEP_PULL = False           # True = retain pullback tracking when H4 retraces into fresh D1 OB
+ZONE_ALLOW_MSS_FVG_DIRECT = False      # True = allow M15 MSS/CHoCH direct entry in D1/H4 zones when backed by sweep + high-displacement FVG
+ZONE_OB_NO_IDM_REQUIRES_FVG = True     # True = require FVG in CHoCH leg for direct M15 MSS Zone OB entry
+H1_ALLOW_MSS_FVG_DIRECT = False        # True = allow M15 MSS/CHoCH direct entry in H1 zones when backed by sweep + high-displacement FVG
+H1_OB_NO_IDM_REQUIRES_FVG = True       # True = require FVG in CHoCH leg for direct M15 MSS H1 OB entry
+MSS_MIN_DISPLACEMENT_ATR = 0.80        # Minimum FVG size / impulse displacement (in H1 ATR) required for direct MSS entry without secondary IDM
