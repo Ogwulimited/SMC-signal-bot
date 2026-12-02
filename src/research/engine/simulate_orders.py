@@ -29,49 +29,51 @@ FAR = pd.Timestamp("2262-01-01", tz="UTC")
 LIQ_MIN_R = 3.0
 BE_TRIGGER_R = 2.0
 MGMT_PRESETS = {
-    "legacy":          {"mode": "legacy",          "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
-    "stream_opt_lock": {"mode": "stream_opt_lock", "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.16},
-    "pb_sell_be25":    {"mode": "pb_sell_25",      "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
-    "pb_sell_lock05":  {"mode": "pb_sell_lock05",  "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.50},
-    "all_lock05_25":   {"mode": "all_lock05_25",   "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.50},
-    "lock_tiered":     {"mode": "lock_tiered",     "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.35},
-    "adaptive_ict":    {"mode": "adaptive_ict",    "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.35},
-    "roadblock_tp20":  {"mode": "roadblock_tp20",  "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.50},
-    "no_be":           {"mode": "none",            "be_r": None,  "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
-    "runner_p20_40":   {"mode": "all",             "be_r": 2.0,   "part_r": 2.0,   "part_f": 0.5, "tp_r": 4.0,  "lock_r": 0.0},
-    "runner_p25_45":   {"mode": "all",             "be_r": 2.5,   "part_r": 2.5,   "part_f": 0.5, "tp_r": 4.5,  "lock_r": 0.0},
-    "room_tp35":       {"mode": "room_35",         "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": 3.5,  "lock_r": 0.0},
-    "room_tp40":       {"mode": "room_40",         "be_r": 2.5,   "part_r": 2.5,   "part_f": 0.5, "tp_r": 4.5,  "lock_r": 0.0},
-    "zone_tp40_pb25":  {"mode": "zone_runner",     "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": 3.5,  "lock_r": 0.0},
-    "cond_be_h1":      {"mode": "cond_h1",         "be_r": 1.8,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
-    "pb_ob_be20":      {"mode": "pb_ob_h1",        "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
-    "pb_ob_be20_25":   {"mode": "pb_ob_20_25",     "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
-    "be_10":           {"mode": "all",             "be_r": 1.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
-    "be_15":           {"mode": "all",             "be_r": 1.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
-    "be_20":           {"mode": "all",             "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
-    "be_25":           {"mode": "all",             "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
-    "be10_p20":        {"mode": "all",             "be_r": 1.0,   "part_r": 2.0,   "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
-    "p15_be":          {"mode": "all",             "be_r": 1.5,   "part_r": 1.5,   "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
-    "be15_p20":        {"mode": "all",             "be_r": 1.5,   "part_r": 2.0,   "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
-    "p20_be":          {"mode": "all",             "be_r": 2.0,   "part_r": 2.0,   "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
-    "be20_p25":        {"mode": "all",             "be_r": 2.0,   "part_r": 2.5,   "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
-    "p25_be":          {"mode": "all",             "be_r": 2.5,   "part_r": 2.5,   "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
+    "legacy":               {"mode": "legacy",               "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "stream_opt_lock":      {"mode": "stream_opt_lock",      "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.16},
+    "stream_opt_roadblock": {"mode": "stream_opt_roadblock", "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.16},
+    "pb_sell_be25":         {"mode": "pb_sell_25",           "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "pb_sell_lock05":       {"mode": "pb_sell_lock05",       "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.50},
+    "all_lock05_25":        {"mode": "all_lock05_25",        "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.50},
+    "lock_tiered":          {"mode": "lock_tiered",          "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.35},
+    "adaptive_ict":         {"mode": "adaptive_ict",         "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.35},
+    "roadblock_tp20":       {"mode": "roadblock_tp20",       "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.50},
+    "no_be":                {"mode": "none",                 "be_r": None,  "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "runner_p20_40":        {"mode": "all",                  "be_r": 2.0,   "part_r": 2.0,   "part_f": 0.5, "tp_r": 4.0,  "lock_r": 0.0},
+    "runner_p25_45":        {"mode": "all",                  "be_r": 2.5,   "part_r": 2.5,   "part_f": 0.5, "tp_r": 4.5,  "lock_r": 0.0},
+    "room_tp35":            {"mode": "room_35",              "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": 3.5,  "lock_r": 0.0},
+    "room_tp40":            {"mode": "room_40",              "be_r": 2.5,   "part_r": 2.5,   "part_f": 0.5, "tp_r": 4.5,  "lock_r": 0.0},
+    "zone_tp40_pb25":       {"mode": "zone_runner",          "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": 3.5,  "lock_r": 0.0},
+    "cond_be_h1":           {"mode": "cond_h1",              "be_r": 1.8,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "pb_ob_be20":           {"mode": "pb_ob_h1",             "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "pb_ob_be20_25":        {"mode": "pb_ob_20_25",          "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "be_10":                {"mode": "all",                  "be_r": 1.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "be_15":                {"mode": "all",                  "be_r": 1.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "be_20":                {"mode": "all",                  "be_r": 2.0,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "be_25":                {"mode": "all",                  "be_r": 2.5,   "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "be10_p20":             {"mode": "all",                  "be_r": 1.0,   "part_r": 2.0,   "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
+    "p15_be":               {"mode": "all",                  "be_r": 1.5,   "part_r": 1.5,   "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
+    "be15_p20":             {"mode": "all",                  "be_r": 1.5,   "part_r": 2.0,   "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
+    "p20_be":               {"mode": "all",                  "be_r": 2.0,   "part_r": 2.0,   "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
+    "be20_p25":             {"mode": "all",                  "be_r": 2.0,   "part_r": 2.5,   "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
+    "p25_be":               {"mode": "all",                  "be_r": 2.5,   "part_r": 2.5,   "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
     # +/- 25% perturbation grid around BE@1.0, BE@1.5, BE@2.0, BE@2.5, and partials
-    "be_075":          {"mode": "all",             "be_r": 0.75,  "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
-    "be_1125":         {"mode": "all",             "be_r": 1.125, "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
-    "be_125":          {"mode": "all",             "be_r": 1.25,  "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
-    "be_1875":         {"mode": "all",             "be_r": 1.875, "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
-    "p15_lo":          {"mode": "all",             "be_r": 1.125, "part_r": 1.125, "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
-    "p15_hi":          {"mode": "all",             "be_r": 1.875, "part_r": 1.875, "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
-    "p20_lo":          {"mode": "all",             "be_r": 1.50,  "part_r": 1.50,  "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
-    "p20_hi":          {"mode": "all",             "be_r": 2.50,  "part_r": 2.50,  "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
-    "p25_lo":          {"mode": "all",             "be_r": 1.875, "part_r": 1.875, "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
-    "p25_hi":          {"mode": "all",             "be_r": 2.80,  "part_r": 2.80,  "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
+    "be_075":               {"mode": "all",                  "be_r": 0.75,  "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "be_1125":              {"mode": "all",                  "be_r": 1.125, "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "be_125":               {"mode": "all",                  "be_r": 1.25,  "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "be_1875":              {"mode": "all",                  "be_r": 1.875, "part_r": None,  "part_f": 0.0, "tp_r": None, "lock_r": 0.0},
+    "p15_lo":               {"mode": "all",                  "be_r": 1.125, "part_r": 1.125, "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
+    "p15_hi":               {"mode": "all",                  "be_r": 1.875, "part_r": 1.875, "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
+    "p20_lo":               {"mode": "all",                  "be_r": 1.50,  "part_r": 1.50,  "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
+    "p20_hi":               {"mode": "all",                  "be_r": 2.50,  "part_r": 2.50,  "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
+    "p25_lo":               {"mode": "all",                  "be_r": 1.875, "part_r": 1.875, "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
+    "p25_hi":               {"mode": "all",                  "be_r": 2.80,  "part_r": 2.80,  "part_f": 0.5, "tp_r": None, "lock_r": 0.0},
 }
 _EXTRA_CONFLUENCE_COLS = (
     "unpadded_stop", "raw_stop", "min_risk_padded", "dest_room_r", "opp_h1_in_path",
     "deal_pct", "local_ote_pct", "fvg_overlap", "sweep_reclaim",
     "disp_body_atr", "disp_close_pct", "ny_hour", "killzone", "h1_refined_ok",
+    "d1_bias", "h4_bias", "h1_bias", "idm_dist_atr", "box_width_atr", "placed_hour_utc",
 )
 TRADE_COLS = [
     "pair", "order_id", "pullback", "setup", "variant", "kind", "side",
@@ -130,6 +132,11 @@ def _check_exec_gate(o, touch_time):
     if max_pbs_h is not None and float(max_pbs_h) > 0:
         if leg == "pullback" and sell and wait_h is not None and wait_h > float(max_pbs_h):
             return "gate_stale_pb_sell"
+    # Gate 1 Symmetric Option: Fresh Pullback All (skip stale fills on both sides)
+    max_pb_fresh_all = getattr(config, "EXEC_GATE_FRESH_PB_ALL_HOURS", None)
+    if max_pb_fresh_all is not None and float(max_pb_fresh_all) > 0:
+        if leg == "pullback" and wait_h is not None and wait_h > float(max_pb_fresh_all):
+            return "gate_stale_pb_all"
     # Gate 2: No London <=4h Snap-Back Pullback Sell
     if getattr(config, "EXEC_GATE_NO_LONDON_SNAP_PBS", False):
         if leg == "pullback" and sell and placed_time is not None and wait_h is not None:
@@ -149,6 +156,13 @@ def _check_exec_gate(o, touch_time):
             rm = o.get("dest_room_r")
             if rm is not None and float(rm) < float(min_room):
                 return "gate_blocked_pb_sell_room"
+    # Gate 4 Symmetric Option: Minimum Destination Room on All Pullbacks
+    min_room_all = getattr(config, "EXEC_GATE_MIN_PB_ALL_ROOM_R", None)
+    if min_room_all is not None and float(min_room_all) > 0:
+        if leg == "pullback":
+            rm = o.get("dest_room_r")
+            if rm is not None and float(rm) < float(min_room_all):
+                return "gate_blocked_pb_all_room"
     # Gate 5: No NY_AM_KZ Counter-Trend Pullback Sell Deep in Dealing Range (deal_pct >= 50%)
     if getattr(config, "EXEC_GATE_NO_NY_AM_DEEP_PBS", False):
         if leg == "pullback" and sell:
@@ -203,6 +217,21 @@ def _resolve_mgmt(spec, leg, sell, o, base_rr):
             return True, 2.0, None, 0.0, float(base_rr), 0.16
         if leg == "pullback" and sell and o["kind"] == "ob":
             trig = 1.8 if bool(o.get("opp_h1_in_path", False)) else 2.0
+            return True, trig, None, 0.0, float(base_rr), 0.16
+        return False, None, None, 0.0, float(base_rr), 0.0
+    if m == "stream_opt_roadblock":
+        room = o.get("dest_room_r")
+        opp_h1 = bool(o.get("opp_h1_in_path", False))
+        if leg == "pullback" and (opp_h1 or (room is not None and float(room) < 3.0)):
+            return True, 1.8, None, 0.0, 2.0, 0.16
+        if leg == "zone" and o.get("zone_tf") == "H1":
+            return True, 2.5, None, 0.0, float(base_rr), 0.35
+        if leg == "zone" and o.get("zone_tf") in ("D1", "H4") and o.get("kind") == "breaker":
+            return True, 2.5, None, 0.0, float(base_rr), 0.50
+        if leg == "zone" and o.get("zone_tf") in ("D1", "H4") and o.get("kind") == "ob" and (not sell):
+            return True, 2.0, None, 0.0, float(base_rr), 0.16
+        if leg == "pullback" and sell and o["kind"] == "ob":
+            trig = 1.8 if opp_h1 else 2.0
             return True, trig, None, 0.0, float(base_rr), 0.16
         return False, None, None, 0.0, float(base_rr), 0.0
     if m == "pb_sell_25":
