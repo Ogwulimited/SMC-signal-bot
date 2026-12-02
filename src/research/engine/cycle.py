@@ -134,6 +134,13 @@ class CycleRecorder(MapRecorder):
             return
         if htf_bias(self.bias["D1"], self.bias["H4"]) == self.ctx["bias"]:
             return
+        d1_b = self.bias["D1"].bias
+        if d1_b == self.ctx["bias"]:
+            if self.state == SCAN and bool(getattr(config, "D1_RETRACE_KEEP_SCAN", False)):
+                return
+            if self.state == PULL and bool(getattr(config, "D1_RETRACE_KEEP_PULL", False)):
+                if self._pb is not None and any(z["poi"].state == "fresh" for z in self._pb.get("zones", [])):
+                    return
         if self.state == PULL:
             self._end_pullback(now, "bias_lost")
         self._scan = None
@@ -240,7 +247,7 @@ class CycleRecorder(MapRecorder):
                  "idm_sweep_time": None, "bos_time": None}
         pb["setups"].append(setup)
         self.counts["setups"] += 1
-        skip_br = self.ctx["up"]
+        skip_br = self.ctx["up"] and not bool(getattr(config, "PB_ALLOW_SELL_BREAKER", False))
         if breaker is None:
             self.counts["no_breaker"] += 1
         elif skip_br:
@@ -422,14 +429,18 @@ class CycleRecorder(MapRecorder):
             self.counts[kind + "_entry_not_ahead"] += 1
             return None
         if kind == "ob" and up and setup.get("idm") is not None:
-            min_idm_atr = 0.75 if (6 <= now.hour < 12) else 0.5
+            override_idm = getattr(config, "PB_SELL_MIN_IDM_ATR_OVERRIDE", None)
+            if override_idm is not None:
+                min_idm_atr = float(override_idm)
+            else:
+                min_idm_atr = 0.75 if (6 <= now.hour < 12) else 0.5
             if float(entry) - float(setup["idm"]) < min_idm_atr * float(atr):
                 self.counts["ob_idm_too_close"] += 1
                 return None
             if float(p.high) - float(p.low) > 1.75 * float(atr):
                 self.counts["ob_box_too_wide"] += 1
                 return None
-            if 12 <= now.hour < 16:
+            if (12 <= now.hour < 16) and not bool(getattr(config, "PB_ALLOW_SELL_OVERLAP", False)):
                 self.counts["ob_sell_overlap_skipped"] += 1
                 return None
         if kind == "ob" and not up:
@@ -506,9 +517,15 @@ class CycleRecorder(MapRecorder):
             return None
         self._n_order += 1
         breaker = setup["breaker"]
+        idm_val = _num(setup.get("idm"))
+        idm_dist_atr = round(abs(float(entry) - float(idm_val)) / float(atr), 3) if idm_val is not None and float(atr) > 0 else None
+        box_width_atr = round((float(p.high) - float(p.low)) / float(atr), 3) if float(atr) > 0 else None
         order = {"id": f"O{self._n_order}", "pullback": pb["id"], "setup": setup["id"],
                  "variant": "plain", "kind": kind, "side": self.ctx["side"],
                  "htf_bias": self.ctx["bias"],
+                 "d1_bias": self.bias["D1"].bias,
+                 "h4_bias": self.bias["H4"].bias,
+                 "h1_bias": self.bias["H1"].bias,
                  "placed_time": now, "entry": float(entry), "stop": float(stop),
                  "unpadded_stop": float(raw_stop), "min_risk_padded": min_risk_padded,
                  "stop_edge": float(edge), "box_low": float(p.low),
@@ -521,7 +538,10 @@ class CycleRecorder(MapRecorder):
                  "choch_time": setup.get("choch_time"),
                  "choch_level": setup.get("choch_level"),
                  "bos_time": setup.get("bos_time"),
-                 "idm_level": _num(setup.get("idm")),
+                 "idm_level": idm_val,
+                 "idm_dist_atr": idm_dist_atr,
+                 "box_width_atr": box_width_atr,
+                 "placed_hour_utc": int(now.hour),
                  "idm_sweep_time": setup.get("idm_sweep_time"),
                  "zone_tf": nz["tf"] if nz is not None else None,
                  "zone_low": float(nz["low"]) if nz is not None else None,
