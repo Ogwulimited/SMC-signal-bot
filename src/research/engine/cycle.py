@@ -525,7 +525,7 @@ class CycleRecorder(MapRecorder):
                  "htf_bias": self.ctx["bias"],
                  "d1_bias": self.bias["D1"].bias,
                  "h4_bias": self.bias["H4"].bias,
-                 "h1_bias": self.bias["H1"].bias,
+                 "h1_bias": self.bias["H1"].bias if "H1" in self.bias else None,
                  "placed_time": now, "entry": float(entry), "stop": float(stop),
                  "unpadded_stop": float(raw_stop), "min_risk_padded": min_risk_padded,
                  "stop_edge": float(edge), "box_low": float(p.low),
