@@ -347,7 +347,10 @@ class ZoneRecorder(cy.CycleRecorder):
     def _check_bias(self, now):
         if (_on() and self.state == cy.SCAN and self._scan is not None
                 and htf_bias(self.bias["D1"], self.bias["H4"]) != self.ctx["bias"]):
-            self._zend(self._scan, now, "bias_lost")
+            d1_b = self.bias["D1"].bias
+            keep_scan = bool(getattr(config, "D1_RETRACE_KEEP_SCAN", False)) and (d1_b == self.ctx["bias"])
+            if not keep_scan:
+                self._zend(self._scan, now, "bias_lost")
         super()._check_bias(now)
     def _mark_bos(self, ev, now):
         self._zbos = True
@@ -379,7 +382,7 @@ class ZoneRecorder(cy.CycleRecorder):
         for s in sc["zsetups"]:
             if s["br"] == "wait":
                 self._z_try_breaker(s, sc, bar, now)
-            if s["ob"] == "wait_sweep":
+            if s["ob"] in ("wait_sweep", "wait_touch", "wait_touch_or_bos"):
                 self._z_try_ob(s, sc, bar, now)
         self._z_event(sc, bar, now)
     def _z_event(self, sc, bar, now):
@@ -402,20 +405,29 @@ class ZoneRecorder(cy.CycleRecorder):
                 self._zbos_time = None
         elif lab == "BOS" and d == c["other_dir"]:
             for s in sc["zsetups"]:
-                if s["ob"] == "wait_bos" and s["choch_time"] < ev["time"]:
+                if s["ob"] in ("wait_bos", "wait_touch_or_bos") and s["choch_time"] < ev["time"]:
                     p = cy._num(ev["last_opposite_price"])
                     if p is None:
-                        s["ob"] = "none"
-                        self.counts["z_ob_no_idm"] += 1
+                        if bool(getattr(config, "ZONE_OB_NO_IDM_REQUIRES_FVG", False)) and s["box"] is not None:
+                            if self._has_fvg_overlap(s["box"], s, now, not c["up"]):
+                                s["idm"] = None
+                                s["ob"] = "wait_touch"
+                                s["bos_time"] = ev["time"]
+                                self.counts["z_ob_fvg_direct"] += 1
+                                continue
+                        if s["ob"] != "wait_touch_or_bos":
+                            s["ob"] = "none"
+                            self.counts["z_ob_no_idm"] += 1
                     else:
                         s["idm"] = p
+                        s["bos_time"] = ev["time"]
                         s["ob"] = "wait_sweep"
                         self.counts["z_idm_set"] += 1
         elif lab == "CHoCH" and d == c["choch_dir"]:
             if _rules() and ((not c["up"]) or sym_unlock):
                 self._mark_bos(ev, now)
             for s in sc["zsetups"]:
-                if s["ob"] == "wait_bos":
+                if s["ob"] in ("wait_bos", "wait_touch_or_bos"):
                     s["ob"] = "none"
                     self.counts["z_ob_no_bos"] += 1
     def _z_new_choch(self, sc, bar, ev, now):
@@ -447,7 +459,20 @@ class ZoneRecorder(cy.CycleRecorder):
         if box is None:
             self.counts["z_no_choch_box"] += 1
         else:
-            s["ob"] = "wait_bos"
+            allow_direct = bool(getattr(config, "ZONE_ALLOW_MSS_FVG_DIRECT", False))
+            if allow_direct:
+                atr_val = self.atr.value_at(box.candle_time)
+                body_atr, _ = self._calc_disp_metrics(s, float(atr_val) if atr_val else 0.0)
+                min_disp = float(getattr(config, "ZONE_MSS_MIN_DISP_ATR", 0.80))
+                has_fvg = self._has_fvg_overlap(box, s, now, not self.ctx["up"])
+                sweep_ok = self._calc_sweep_reclaim(s, box, not self.ctx["up"]) if bool(getattr(config, "ZONE_MSS_REQUIRE_SWEEP", True)) else True
+                if has_fvg and (body_atr is not None and body_atr >= min_disp) and sweep_ok:
+                    s["ob"] = "wait_touch_or_bos"
+                    self.counts["z_ob_mss_direct_armed"] += 1
+                else:
+                    s["ob"] = "wait_bos"
+            else:
+                s["ob"] = "wait_bos"
     def _z_try_breaker(self, s, sc, bar, now):
         p = s["breaker"]
         if p.state != "dead":
@@ -488,11 +513,16 @@ class ZoneRecorder(cy.CycleRecorder):
             self.counts["z_ob_box_dead"] += 1
             return
         idm = s["idm"]
-        swept = bar.high > idm if tsell else bar.low < idm
-        if not swept:
+        if idm is not None:
+            swept = bar.high > idm if tsell else bar.low < idm
+            if not swept:
+                return
+            s["idm_sweep_time"] = now
+        elif s["ob"] in ("wait_touch", "wait_touch_or_bos"):
+            pass
+        else:
             return
         s["ob"] = "none"
-        s["idm_sweep_time"] = now
         if box.state != "fresh" and not bool(config.TRADE_USED_POIS):
             self.counts["z_ob_box_used"] += 1
             return
@@ -575,10 +605,16 @@ class ZoneRecorder(cy.CycleRecorder):
             self.counts["z_outside_kz_skipped"] += 1
             return None
         self._n_zo += 1
+        idm_val = cy._num(s.get("idm"))
+        idm_dist_atr = round(abs(float(entry) - float(idm_val)) / float(atr), 3) if idm_val is not None and float(atr) > 0 else None
+        box_width_atr = round((float(p.high) - float(p.low)) / float(atr), 3) if float(atr) > 0 else None
         order = {"id": f"ZO{self._n_zo}", "pullback": sc["pb_id"], "setup": s["id"],
                  "variant": "plain", "kind": kind, "leg": "zone",
                  "side": "sell" if tsell else "buy",
                  "htf_bias": self.ctx["bias"],
+                 "d1_bias": self.bias["D1"].bias,
+                 "h4_bias": self.bias["H4"].bias,
+                 "h1_bias": self.bias["H1"].bias,
                  "placed_time": now, "entry": float(entry), "stop": float(stop),
                  "unpadded_stop": float(raw_stop), "min_risk_padded": min_risk_padded,
                  "stop_edge": float(edge), "box_low": float(p.low),
@@ -591,7 +627,10 @@ class ZoneRecorder(cy.CycleRecorder):
                  "zone_tf": z["tf"], "zone_low": float(z["low"]),
                  "zone_high": float(z["high"]), "choch_time": s["choch_time"],
                  "choch_level": s["choch_level"],
-                 "idm_level": cy._num(s.get("idm")),
+                 "idm_level": idm_val,
+                 "idm_dist_atr": idm_dist_atr,
+                 "box_width_atr": box_width_atr,
+                 "placed_hour_utc": int(now.hour),
                  "idm_sweep_time": s.get("idm_sweep_time"),
                  "zone_id": z["id"],
                  "h1_refined_ok": bool(h1_refined_ok),
@@ -629,8 +668,11 @@ class ZoneRecorder(cy.CycleRecorder):
     def _h1_step(self, bar, ev, now):
         hb = htf_bias(self.bias["D1"], self.bias["H4"])
         q, self._h1_q = self._h1_q, []
-        # Step 1: Require Daily/H4 alignment AND active HTF cycle (not IDLE)
-        if hb not in ("bull", "bear") or self.state == cy.IDLE:
+        d1_b = self.bias["D1"].bias
+        keep_h1_d1 = bool(getattr(config, "D1_RETRACE_KEEP_SCAN", False)) or bool(getattr(config, "H1_STREAM_D1_BIAS_ONLY", False))
+        active_bias = hb if hb in ("bull", "bear") else (d1_b if (keep_h1_d1 and d1_b in ("bull", "bear")) else None)
+        # Step 1: Require Daily/H4 alignment (or D1 bias if configured) AND active HTF cycle (not IDLE)
+        if active_bias is None or self.state == cy.IDLE:
             if self._h1_scan is not None:
                 self._h1_end(self._h1_scan, now, "bias_lost")
                 self._h1_scan = None
@@ -639,15 +681,15 @@ class ZoneRecorder(cy.CycleRecorder):
             self._h1_bos_time = None
             self._h1_bias = None
             return
-        if self._h1_bias != hb:
+        if self._h1_bias != active_bias:
             if self._h1_scan is not None:
                 self._h1_end(self._h1_scan, now, "bias_lost")
                 self._h1_scan = None
             self._h1_zones = []
             self._h1_bos = False
             self._h1_bos_time = None
-            self._h1_bias = hb
-        up = (hb == "bull")
+            self._h1_bias = active_bias
+        up = (active_bias == "bull")
         htf_dir = "up" if up else "down"
         zone_side = "buy" if up else "sell"
         choch_dir = "down" if up else "up"
@@ -738,7 +780,6 @@ class ZoneRecorder(cy.CycleRecorder):
     def _h1_zone_touched(self, bar, up, now):
         best = None
         for z in self._h1_zones:
-            # Strict freshness: only fresh H1 zones can initiate a continuation scan
             if z["poi"].state != "fresh" or z["id"] in self._spent:
                 continue
             if now <= z["born_time"]:
@@ -755,13 +796,11 @@ class ZoneRecorder(cy.CycleRecorder):
     def _h1_scan_step(self, bar, ev, now, up):
         sc = self._h1_scan
         z = sc["zone"]
-        # Expire stale H1 scan if M15 confirmation hasn't completed within scan duration
         if now - sc["touch_time"] > self._h1_scan_max() and not sc["zorders"]:
             self.counts["h1_scan_expired_24h"] += 1
             self._h1_end(sc, now, "scan_expired_24h")
             self._h1_scan = None
             return
-        # Check ceiling break or far edge break
         if cy._beyond(bar.close, sc["ceiling"], up):
             self.counts["h1_scan_ceiling_break"] += 1
             self._h1_end(sc, now, "ceiling_break")
@@ -778,11 +817,10 @@ class ZoneRecorder(cy.CycleRecorder):
             self._h1_end(sc, now, "zone_spent")
             self._h1_scan = None
             return
-        # Step 4: Run M15 confirmation setups inside the H1 zone
         for s in sc["zsetups"]:
             if s["br"] == "wait":
                 self._h1_try_breaker(s, sc, bar, now, up)
-            if s["ob"] == "wait_sweep":
+            if s["ob"] in ("wait_sweep", "wait_touch", "wait_touch_or_bos"):
                 self._h1_try_ob(s, sc, bar, now, up)
         if ev is None:
             return
@@ -794,27 +832,35 @@ class ZoneRecorder(cy.CycleRecorder):
             self._h1_bos = True
             self._h1_bos_time = ev["time"]
         elif lab == "CHoCH" and d == other_dir:
-            # Precedence rule: if deep D1/H4 zone scan is active on this exact M15 CHoCH, let D1/H4 take it
             if self.state == cy.SCAN and self._scan is not None and self._zbos:
                 self.counts["h1_duplicate_with_htf_zone_skipped"] += 1
                 return
             self._h1_new_choch(sc, bar, ev, now, up)
         elif lab == "BOS" and d == other_dir:
             for s in sc["zsetups"]:
-                if s["ob"] == "wait_bos" and s["choch_time"] < ev["time"]:
+                if s["ob"] in ("wait_bos", "wait_touch_or_bos") and s["choch_time"] < ev["time"]:
                     p = cy._num(ev["last_opposite_price"])
                     if p is None:
-                        s["ob"] = "none"
-                        self.counts["h1_ob_no_idm"] += 1
+                        if bool(getattr(config, "H1_OB_NO_IDM_REQUIRES_FVG", False)) and s["box"] is not None:
+                            if self._has_fvg_overlap(s["box"], s, now, not up):
+                                s["idm"] = None
+                                s["ob"] = "wait_touch"
+                                s["bos_time"] = ev["time"]
+                                self.counts["h1_ob_fvg_direct"] += 1
+                                continue
+                        if s["ob"] != "wait_touch_or_bos":
+                            s["ob"] = "none"
+                            self.counts["h1_ob_no_idm"] += 1
                     else:
                         s["idm"] = p
+                        s["bos_time"] = ev["time"]
                         s["ob"] = "wait_sweep"
                         self.counts["h1_idm_set"] += 1
         elif lab == "CHoCH" and d == choch_dir:
             self._h1_bos = True
             self._h1_bos_time = ev["time"]
             for s in sc["zsetups"]:
-                if s["ob"] == "wait_bos":
+                if s["ob"] in ("wait_bos", "wait_touch_or_bos"):
                     s["ob"] = "none"
                     self.counts["h1_ob_no_bos"] += 1
     def _h1_new_choch(self, sc, bar, ev, now, up):
@@ -831,13 +877,31 @@ class ZoneRecorder(cy.CycleRecorder):
         sc["zsetups"].append(s)
         self.counts["h1_setups"] += 1
         self._log("h1_setup", now, setup=s["id"], choch_level=float(s["choch_level"] or 0.0))
-        if bool(getattr(config, "ZONE_UNICORN_BREAKER_ENABLED", False)) and breaker is not None:
+        unicorn_br = bool(getattr(config, "ZONE_UNICORN_BREAKER_ENABLED", False)) or bool(getattr(config, "H1_UNICORN_BREAKER_ENABLED", False))
+        if breaker is None:
+            self.counts["h1_no_breaker"] += 1
+        elif not unicorn_br:
+            self.counts["h1_breaker_skipped"] += 1
+        else:
             s["br"] = "wait"
             self._h1_try_breaker(s, sc, bar, now, up)
         if box is None:
             self.counts["h1_no_choch_box"] += 1
         else:
-            s["ob"] = "wait_bos"
+            allow_direct = bool(getattr(config, "H1_ALLOW_MSS_FVG_DIRECT", False))
+            if allow_direct:
+                atr_val = self.atr.value_at(box.candle_time)
+                body_atr, _ = self._calc_disp_metrics(s, float(atr_val) if atr_val else 0.0)
+                min_disp = float(getattr(config, "H1_MSS_MIN_DISP_ATR", 0.80))
+                has_fvg = self._has_fvg_overlap(box, s, now, not up)
+                sweep_ok = self._calc_sweep_reclaim(s, box, not up) if bool(getattr(config, "H1_MSS_REQUIRE_SWEEP", True)) else True
+                if has_fvg and (body_atr is not None and body_atr >= min_disp) and sweep_ok:
+                    s["ob"] = "wait_touch_or_bos"
+                    self.counts["h1_ob_mss_direct_armed"] += 1
+                else:
+                    s["ob"] = "wait_bos"
+            else:
+                s["ob"] = "wait_bos"
     def _h1_try_breaker(self, s, sc, bar, now, up):
         p = s["breaker"]
         if p is None or p.state != "dead":
@@ -877,11 +941,16 @@ class ZoneRecorder(cy.CycleRecorder):
             self.counts["h1_ob_box_dead"] += 1
             return
         idm = s["idm"]
-        swept = bar.high > idm if tsell else bar.low < idm
-        if not swept:
+        if idm is not None:
+            swept = bar.high > idm if tsell else bar.low < idm
+            if not swept:
+                return
+            s["idm_sweep_time"] = now
+        elif s["ob"] in ("wait_touch", "wait_touch_or_bos"):
+            pass
+        else:
             return
         s["ob"] = "none"
-        s["idm_sweep_time"] = now
         if box.state != "fresh" and not bool(config.TRADE_USED_POIS):
             self.counts["h1_ob_box_used"] += 1
             return
@@ -906,7 +975,6 @@ class ZoneRecorder(cy.CycleRecorder):
         return False
     def _h1_place(self, s, sc, kind, p, bar, now, up):
         tsell = not up
-        # Skip low-liquidity Asian session (00:00 - 05:59 UTC) on H1 continuation placements
         if now.hour < 6:
             self.counts["h1_asian_skipped"] += 1
             return None
@@ -972,10 +1040,16 @@ class ZoneRecorder(cy.CycleRecorder):
             self.counts["h1_outside_kz_skipped"] += 1
             return None
         self._n_zo += 1
+        idm_val = cy._num(s.get("idm"))
+        idm_dist_atr = round(abs(float(entry) - float(idm_val)) / float(atr), 3) if idm_val is not None and float(atr) > 0 else None
+        box_width_atr = round((float(p.high) - float(p.low)) / float(atr), 3) if float(atr) > 0 else None
         order = {"id": f"ZO{self._n_zo}", "pullback": sc["pb_id"], "setup": s["id"],
                  "variant": "plain", "kind": kind, "leg": "zone",
                  "side": "sell" if tsell else "buy",
                  "htf_bias": "bull" if up else "bear",
+                 "d1_bias": self.bias["D1"].bias,
+                 "h4_bias": self.bias["H4"].bias,
+                 "h1_bias": self.bias["H1"].bias,
                  "placed_time": now, "entry": float(entry), "stop": float(stop),
                  "unpadded_stop": float(raw_stop), "min_risk_padded": min_risk_padded,
                  "stop_edge": float(edge), "box_low": float(p.low),
@@ -988,7 +1062,10 @@ class ZoneRecorder(cy.CycleRecorder):
                  "zone_tf": "H1", "zone_low": float(z["low"]),
                  "zone_high": float(z["high"]), "choch_time": s["choch_time"],
                  "choch_level": s["choch_level"],
-                 "idm_level": cy._num(s.get("idm")),
+                 "idm_level": idm_val,
+                 "idm_dist_atr": idm_dist_atr,
+                 "box_width_atr": box_width_atr,
+                 "placed_hour_utc": int(now.hour),
                  "idm_sweep_time": s.get("idm_sweep_time"),
                  "zone_id": z["id"],
                  "h1_refined_ok": True,
