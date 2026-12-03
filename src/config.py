@@ -172,10 +172,9 @@ H1_CONTINUATION_EXPANDED = False       # False = strict 48h fresh H1 zone / 24h 
 ZONE_SYM_BOS_UNLOCK = True             # True = unlock _zbos symmetrically on Bullish D1/H4 zones (fixes z_bos_cleared_by_choch=2964 bottleneck)
 ZONE_UNICORN_BREAKER_ENABLED = True    # True = allow high-win-rate Unicorn (Breaker + FVG overlap) entries inside With-Trend D1/H4 & H1 Zones
 ENFORCE_ONE_AT_A_TIME = False          # True = use kept_1at (one trade at a time per pair) as main scorecard
-
 # --- SMC Bottleneck Upgrade Controls (D1 Macro Retracement & Direct MSS/FVG Entries) ---
 D1_RETRACE_KEEP_SCAN = True            # True = retain scan_mode when H4 retraces into fresh D1 OB (preserves macro D1 bias)
-D1_RETRACE_KEEP_PULL = False           # True = retain pullback tracking when H4 retraces into fresh D1 OB
+D1_RETRACE_KEEP_PULL = True            # True = retain pullback tracking when H4 retraces into fresh D1 OB
 ZONE_ALLOW_MSS_FVG_DIRECT = True       # True = allow M15 MSS/CHoCH direct entry in D1/H4 zones when backed by sweep + high-displacement FVG
 ZONE_OB_NO_IDM_REQUIRES_FVG = True     # True = require FVG in CHoCH leg for direct M15 MSS Zone OB entry
 H1_ALLOW_MSS_FVG_DIRECT = True         # True = allow M15 MSS/CHoCH direct entry in H1 zones when backed by sweep + high-displacement FVG
