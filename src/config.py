@@ -157,13 +157,14 @@ SYM_SAME_BAR_SKIP_BOTH = False         # True = apply same-bar touch skip symmet
 SYM_SPENT_ZONE_BOTH = False            # True = apply spent-zone early exit symmetrically to Zone Buy and Sell
 SYM_EXPIRY_48H_BOTH = False            # True = apply 48h pending order expiry symmetrically to PB Buy and Sell
 # --- Causal Fill-Time Execution Gates (applied in simulate_orders.py without perturbing state machines) ---
-EXEC_GATE_NO_LONDON_SNAP_PBS = True    # Skip Counter-Trend PB Sell placed in London (06-12 UTC) that snaps back to fill in <= 4h
-EXEC_GATE_FRESH_PBS_HOURS = 24.0       # Skip Counter-Trend PB Sell when touch_time - placed_time > 24.0h
+# TEST 2 (sell-side gates removed). To revert to Test 1 master: NO_LONDON_SNAP_PBS=True, FRESH_PBS_HOURS=24.0, MIN_PB_SELL_ROOM_R=3.0, NO_NY_AM_DEEP_PBS=True
+EXEC_GATE_NO_LONDON_SNAP_PBS = False   # Skip Counter-Trend PB Sell placed in London (06-12 UTC) that snaps back to fill in <= 4h (Test 1: True)
+EXEC_GATE_FRESH_PBS_HOURS = 48.0       # Skip Counter-Trend PB Sell when touch_time - placed_time > X hours (Test 1: 24.0; 48.0 = same as state machine expiry)
 EXEC_GATE_FRESH_PB_ALL_HOURS = 0.0     # > 0.0 = skip any Pullback (Buy or Sell) when touch_time - placed_time > X hours (0.0 = disabled)
 EXEC_GATE_CLEAN_DEEP_ZBUY = True       # Skip D1/H4 Zone OB Buy when not h1_refined_ok AND in Premium (deal_pct >= 50%)
-EXEC_GATE_MIN_PB_SELL_ROOM_R = 3.0     # Skip Counter-Trend PB Sell when opposing HTF zone blocks < 3.0R target
+EXEC_GATE_MIN_PB_SELL_ROOM_R = 0.0     # Skip Counter-Trend PB Sell when opposing HTF zone blocks < X target room (Test 1: 3.0; 0.0 = disabled)
 EXEC_GATE_MIN_PB_ALL_ROOM_R = 0.0      # > 0.0 = skip any Pullback (Buy or Sell) when opposing HTF zone blocks < X target room (0.0 = disabled)
-EXEC_GATE_NO_NY_AM_DEEP_PBS = True     # Skip Counter-Trend PB Sell in NY_AM_KZ when deep in dealing range (deal_pct >= 50%)
+EXEC_GATE_NO_NY_AM_DEEP_PBS = False    # Skip Counter-Trend PB Sell in NY_AM_KZ when deep in dealing range (deal_pct >= 50%) (Test 1: True)
 EXEC_GATE_PB_BUY_TIGHT_ROOM = True     # Skip Counter-Trend PB Buy when opposing HTF zone sits in tight 3.0R - 4.5R band
 EXEC_GATE_MAX_PB_BUY_LOCAL_OTE = 79.0  # Skip Counter-Trend PB Buy when local_ote_pct > 79% without FVG overlap
 # --- Phase 4: Stream Expansion & Portfolio Controls ---
