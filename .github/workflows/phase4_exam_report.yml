@@ -1,0 +1,36 @@
+name: Phase 4 Exam REPORT ONLY (no simulation, reads a finished exam run)
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "The number of the finished exam run (the long number at the end of that run's web address)"
+        type: string
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install pandas numpy pyarrow
+      - name: Download the saved exam outputs from the finished run
+        uses: actions/download-artifact@v4
+        with:
+          pattern: exam-*
+          merge-multiple: true
+          path: data/phase4_exam
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build exam report
+        run: python -m src.research.engine.report_exam
+      - name: Upload exam report
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-exam-reportonly
+          path: reports/phase4/report_exam.md
+          retention-days: 90
+          if-no-files-found: error
