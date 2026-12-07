@@ -1,0 +1,89 @@
+name: Phase 4 Exam Run (sealed, ONE shot, trades 2024 onward)
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type exactly: I ACCEPT THE RESULT   (this runs the sealed exam on the frozen Test 1 setup, once)"
+        type: string
+        required: true
+concurrency:
+  group: phase4-exam
+  cancel-in-progress: false
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check confirmation phrase
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if [ "$CONFIRM" != "I ACCEPT THE RESULT" ]; then
+            echo "Confirmation phrase is wrong. Nothing was run."
+            exit 1
+          fi
+          echo "Confirmation accepted. Starting the sealed exam."
+  simulate:
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        pair: [eurusd, gbpusd, usdjpy, audusd, usdcad, usdchf, nzdusd, eurjpy, gbpjpy, eurgbp, audjpy, eurchf, eurcad, euraud, eurnzd, gbpchf, gbpcad, gbpaud, gbpnzd, audcad, audchf, audnzd, nzdjpy, nzdcad, nzdchf, cadjpy, cadchf, chfjpy]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install pandas pyarrow numpy
+      - name: Restore processed data ${{ matrix.pair }}
+        uses: actions/cache/restore@v4
+        with:
+          path: data/processed
+          key: histdata-processed-${{ matrix.pair }}-nomatch
+          restore-keys: histdata-processed-${{ matrix.pair }}-
+      - name: Verify data present ${{ matrix.pair }}
+        run: |
+          test -f "data/processed/${{ matrix.pair }}_m15.parquet" || { echo "MISSING processed data: ${{ matrix.pair }}_m15.parquet (cache expired? re-run histdata.yml in full mode)"; exit 1; }
+      - name: Run EXAM cycle ${{ matrix.pair }} (mz, frozen config)
+        env:
+          PAIR: ${{ matrix.pair }}
+          VARIANT: mz
+          LOOKAHEAD_CUTS: "10"
+          EXAM_MODE: "1"
+        run: python -m src.research.engine.run_cycle
+      - name: Coverage check ${{ matrix.pair }} (2024 onward)
+        continue-on-error: true
+        env:
+          PAIR: ${{ matrix.pair }}
+        run: python -m src.research.engine.report_exam --coverage
+      - name: Upload exam output ${{ matrix.pair }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: exam-${{ matrix.pair }}
+          path: data/phase4_exam/${{ matrix.pair }}_*
+          retention-days: 30
+          if-no-files-found: error
+  report:
+    needs: simulate
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install pandas numpy pyarrow
+      - name: Download all exam outputs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: exam-*
+          merge-multiple: true
+          path: data/phase4_exam
+      - name: Build exam report
+        run: python -m src.research.engine.report_exam
+      - name: Upload exam report
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-exam
+          path: reports/phase4/report_exam.md
+          retention-days: 90
+          if-no-files-found: error
