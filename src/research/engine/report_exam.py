@@ -1,20 +1,16 @@
 """Exam report (ONE-SHOT sealed exam). Reads data/phase4_exam/ only.
-
 Exam window: trades FILLED on or after EXAM_START (2024-01-01) to the end of
 the data. The bot replays continuously from the start of the data, so earlier
 trades exist in the files but do NOT count as exam trades.
-
 Verdict rule (fixed before the run, never changed afterwards):
   LOOKAHEAD: PASS on all pairs
   Net R above 0 and expectancy 95% CI lower bound above 0.00R
   Profit factor at least 1.30
   Max drawdown at most 22.37R
   No more than 12 losing trades in a row
-
 Integrity checks decide whether the run is a valid exam at all (frozen config,
 exam mode on, practice-match, every pair present). If they fail, the report
 says RUN INVALID instead of PASS/FAIL.
-
 Modes:
   python -m src.research.engine.report_exam             -> the exam report
   PAIR=eurusd python -m src.research.engine.report_exam --coverage
@@ -33,25 +29,20 @@ import pandas as pd
 from src import config
 from src.research.engine import simulate_orders as so
 from src.research.engine.report_cycle import ALL_PAIRS, NEW_PAIRS
-
 ROOT = Path(__file__).resolve().parents[3]
 EXAM_DATA = ROOT / "data" / "phase4_exam"
 PROCESSED = ROOT / "data" / "processed"
 NY = "America/New_York"
-
 EXAM_START = "2024-01-01"
 PRACTICE_TRADES = 566
 PRACTICE_NET_R = 267.75
 PRACTICE_TOL = 0.015
-
 BAR_MIN_PF = 1.30
 BAR_MAX_DD = 22.37
 BAR_MAX_STREAK = 12
-
 DONE = ["target", "stop", "stop_gap", "partial_be", "partial_target"]
 TIME_COLS = ("fill_time", "exit_time")
 HOLIDAY_MD = {(12, 24), (12, 25), (12, 26), (12, 31), (1, 1), (1, 2)}
-
 FROZEN = (
     ("MANAGEMENT_MODE", "stream_opt_lock"),
     ("PRACTICE_END", "2022-07-01"),
@@ -74,8 +65,6 @@ FROZEN = (
     ("ZONE_UNICORN_BREAKER_ENABLED", True),
     ("ENFORCE_ONE_AT_A_TIME", False),
 )
-
-
 def fmt(x, d=2):
     if x is None:
         return "n/a"
@@ -88,15 +77,11 @@ def fmt(x, d=2):
     if math.isinf(x):
         return "inf"
     return f"{x:.{d}f}"
-
-
 def table(head, rows):
     out = ["| " + " | ".join(head) + " |", "|" + "|".join("---" for _ in head) + "|"]
     for r in rows:
         out.append("| " + " | ".join(str(x) for x in r) + " |")
     return out
-
-
 def read_trades(pair):
     p = EXAM_DATA / f"{pair}_trades.csv"
     if not p.exists():
@@ -121,8 +106,6 @@ def read_trades(pair):
         df[c] = pd.to_numeric(df[c], errors="coerce")
     df["kept_1at"] = df["kept_1at"].astype(str).eq("True")
     return df
-
-
 def stats(t):
     r = t["net_r"].astype(float).dropna()
     n = len(r)
@@ -133,8 +116,6 @@ def stats(t):
     pf = pos / neg if neg > 0 else (np.inf if pos > 0 else np.nan)
     return {"n": n, "net": float(r.sum()), "pf": float(pf),
             "exp": float(r.mean()), "pos_wr": float((r > 0).mean() * 100)}
-
-
 def dd_streak(t):
     if len(t) == 0:
         return 0.0, 0
@@ -152,8 +133,6 @@ def dd_streak(t):
         else:
             streak = 0
     return dd, best
-
-
 def exp_ci(r_arr, n_boot=2000, seed=42):
     r = np.asarray(r_arr, dtype=float)
     r = r[~np.isnan(r)]
@@ -166,8 +145,6 @@ def exp_ci(r_arr, n_boot=2000, seed=42):
     means = r[idx].mean(axis=1)
     lo, hi = np.percentile(means, [2.5, 97.5])
     return float(lo), float(hi)
-
-
 def select_resolved(full):
     """Same selection as the practice MAIN card: zone static + pullback static,
     resolved trades only."""
@@ -177,8 +154,6 @@ def select_resolved(full):
     if bool(getattr(config, "ENFORCE_ONE_AT_A_TIME", False)):
         res = res[res["kept_1at"]]
     return res
-
-
 def frozen_check():
     rows, ok = [], True
     for name, exp in FROZEN:
@@ -199,8 +174,6 @@ def frozen_check():
             ok = False
         rows.append([name, exp, val, "ok" if same else "MISMATCH"])
     return ok, rows
-
-
 # ---------------------------------------------------------------- coverage
 def coverage(pair):
     f = PROCESSED / f"{pair}_m15.parquet"
@@ -231,8 +204,6 @@ def coverage(pair):
             "last_bar": str(last), "expected": int(len(expected)),
             "have": int(len(expected) - len(missing)), "missing": int(len(missing)),
             "missing_pct": round(pct, 3), "damaged_days": int(damaged), "flag": flag}
-
-
 def coverage_main():
     pair = os.environ.get("PAIR", "eurusd")
     info = coverage(pair)
@@ -244,8 +215,6 @@ def coverage_main():
               f"(over 3% missing, or more than 10 damaged days). Exam must not run.")
         sys.exit(1)
     print(f"[{pair}] coverage ok.")
-
-
 # ------------------------------------------------------------------- main
 def main():
     if "--coverage" in sys.argv:
@@ -254,7 +223,6 @@ def main():
     expect = [p for p in os.environ.get("EXPECT_PAIRS", "").split(",") if p] or ALL_PAIRS
     cutoff = pd.Timestamp(config.PRACTICE_END, tz="UTC")
     start = pd.Timestamp(EXAM_START, tz="UTC")
-
     frames, funnels, looks, covs = [], {}, {}, {}
     for p in expect:
         df = read_trades(p)
@@ -269,7 +237,6 @@ def main():
         cp = EXAM_DATA / f"{p}_coverage.json"
         if cp.exists():
             covs[p] = json.loads(cp.read_text())
-
     full = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=so.TRADE_COLS)
     if frames:
         for c in TIME_COLS:
@@ -281,7 +248,6 @@ def main():
         for c in TIME_COLS:
             full[c] = pd.to_datetime(pd.Series(dtype=object), utc=True)
     res = select_resolved(full)
-
     # ---- integrity checks
     missing_trades = [p for p in expect if not (EXAM_DATA / f"{p}_trades.csv").exists()]
     missing_look = [p for p in expect if p not in looks]
@@ -303,14 +269,12 @@ def main():
     else:
         lc_min = lc_max = None
         lc_spread_days = float("nan")
-
     prac = res[res["exit_time"] <= cutoff]
     ps = stats(prac)
     straddle = int(((full["fill_time"] < cutoff) & (full["exit_time"] > cutoff)
                     & (full["target_mode"] == "static")).sum())
     prac_ok = (ps["n"] == PRACTICE_TRADES) and (abs(ps["net"] - PRACTICE_NET_R) <= PRACTICE_TOL)
     frozen_ok, frozen_rows = frozen_check()
-
     integrity = [
         ["All 28 pairs have a trades file", "none missing",
          ", ".join(missing_trades) or "none missing", not missing_trades],
@@ -318,7 +282,7 @@ def main():
          ", ".join(sorted(set(missing_look) | set(missing_fun))) or "none missing",
          not missing_look and not missing_fun],
         ["Run flags: exam mode on, variant mz, stream_opt_lock, practice end 2022-07-01",
-         "all pairs", "; ".join(bad_flags) or "all pairs ok", not bad_flags),
+         "all pairs", "; ".join(bad_flags) or "all pairs ok", not bad_flags],
         ["Frozen config values equal the locked Test 1 setup", "no mismatch",
          "no mismatch" if frozen_ok else "MISMATCH (see table)", frozen_ok],
         [f"Practice-match: trades exited by {config.PRACTICE_END} equal the practice run",
@@ -328,7 +292,6 @@ def main():
          f"{fmt(lc_spread_days, 1)} days apart", (lc_spread_days == lc_spread_days and lc_spread_days <= 3.0)],
     ]
     integrity_ok = all(r[3] for r in integrity)
-
     # ---- exam trades and the pass bar
     ex = res[res["fill_time"] >= start]
     st = stats(ex)
@@ -339,7 +302,6 @@ def main():
     end_ts = lc_max if lc_max is not None else start
     exam_months = max((end_ts - start).days / 30.44, 0.0)
     tpm = st["n"] / exam_months if exam_months > 0 else np.nan
-
     bar = [
         ["LOOKAHEAD: PASS on every pair", "PASS",
          "PASS" if look_ok else f"FAIL / missing ({', '.join(failed_look + missing_look) or 'none'})", look_ok],
@@ -351,7 +313,6 @@ def main():
         ["Longest losing streak", f"<= {BAR_MAX_STREAK}", streak, streak <= BAR_MAX_STREAK],
     ]
     bar_ok = all(r[3] for r in bar)
-
     if not integrity_ok:
         verdict = "RUN INVALID - an integrity check failed. This is NOT an exam result. See the integrity table."
     elif bar_ok:
@@ -359,7 +320,6 @@ def main():
     else:
         failed_names = [r[0] for r in bar if not r[3]]
         verdict = "EXAM FAILED - not met: " + "; ".join(failed_names) + "."
-
     # ---- write the report
     L = ["# Sealed exam report (one run, frozen Test 1 setup)", ""]
     L.append(f"## VERDICT: {verdict}")
@@ -451,7 +411,6 @@ def main():
     L += ["## 9. Frozen config values read at report time"]
     L += table(["Setting", "Expected", "Found", "Status"], frozen_rows)
     L.append("")
-
     md = "\n".join(L)
     out = ROOT / "reports" / "phase4"
     out.mkdir(parents=True, exist_ok=True)
@@ -461,7 +420,5 @@ def main():
     if gh:
         with open(gh, "a") as f:
             f.write(md + "\n")
-
-
 if __name__ == "__main__":
     main()
