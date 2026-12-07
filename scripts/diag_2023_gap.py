@@ -1,87 +1,74 @@
-"""Temporary diagnostic: show WHICH hours of the day are missing from the
-processed M15 data during the 2023 gap, compared with normal periods.
-Reads data/processed/<pair>_m15.parquet. Ad hoc investigation only."""
-import pandas as pd
+"""Temporary diagnostic: inspect the RAW downloaded eurusd files (before our
+build touches them) to see whether the 2023 holes are already in the raw data.
+Ad hoc investigation only. Reads data/raw/eurusd/."""
+import glob
 from pathlib import Path
+import pandas as pd
 
-PROCESSED_DIR = Path(__file__).parent.parent / "data" / "processed"
-PAIRS = ["eurusd", "gbpusd"]
+RAW_DIR = Path(__file__).parent.parent / "data" / "raw"
+PAIR = "eurusd"
 GAP_START = "2023-02-20"
 GAP_END = "2023-07-28"
-SAMPLE_DAYS = ["2023-03-07", "2023-05-10"]
-NY = "America/New_York"
-
-
-def load_have(pair):
-    f = PROCESSED_DIR / f"{pair}_m15.parquet"
-    if not f.exists():
-        return None
-    df = pd.read_parquet(f)
-    if "timestamp" in df.columns:
-        ts = df["timestamp"]
-    else:
-        ts = df.index.to_series()
-    ts = pd.to_datetime(ts, utc=True)
-    return pd.DatetimeIndex(ts.unique()).sort_values()
-
-
-def expected_grid():
-    grid = pd.date_range("2022-07-01", "2023-12-31 23:45", freq="15min", tz="UTC")
-    ny = grid.tz_convert(NY)
-    wd = ny.weekday
-    hr = ny.hour
-    keep = (wd <= 3) | ((wd == 4) & (hr < 17)) | ((wd == 6) & (hr >= 17))
-    return grid[keep]
-
-
-def runs_text(times):
-    if len(times) == 0:
-        return "none"
-    times = sorted(times)
-    out = []
-    start = prev = times[0]
-    for t in times[1:]:
-        if (t - prev) > pd.Timedelta(minutes=15):
-            out.append((start, prev))
-            start = t
-        prev = t
-    out.append((start, prev))
-    return ", ".join(
-        f"{a.strftime('%H:%M')}-{(b + pd.Timedelta(minutes=15)).strftime('%H:%M')}"
-        for a, b in out
-    )
+CONTROL_START = "2022-07-01"
+CONTROL_END = "2023-02-17"
+SAMPLE_DAYS = ["2023-03-07", "2023-05-10", "2023-09-12"]
+COLS = ["timestamp", "open", "high", "low", "close", "volume"]
 
 
 def main():
-    grid = expected_grid()
-    ny = grid.tz_convert(NY)
-    base = pd.DataFrame({
-        "ts": grid,
-        "ny": ny,
-        "date": ny.tz_localize(None).normalize(),
-        "hour": ny.hour,
-    })
-    in_gap = (base["date"] >= pd.Timestamp(GAP_START)) & (base["date"] <= pd.Timestamp(GAP_END))
-    ctrl = (~in_gap) & (base["date"] <= pd.Timestamp("2023-12-15"))
+    folder = RAW_DIR / PAIR
+    print(f"=== ALL files in {folder} ===")
+    if not folder.exists():
+        print("  folder is missing")
+        return
+    for p in sorted(folder.iterdir()):
+        print(f"  {p.name}   {p.stat().st_size} bytes")
 
-    for pair in PAIRS:
-        have = load_have(pair)
-        if have is None:
-            print(f"\n=== {pair}: no processed M15 file found ===")
-            continue
-        d = base.copy()
-        d["missing"] = ~d["ts"].isin(have)
-        print(f"\n=== {pair}: {len(have)} bars, first {have.min()}, last {have.max()} ===")
-        print("Share of expected bars MISSING, by New York hour")
-        print(f"(gap = {GAP_START} to {GAP_END}; other = rest of 2022-07 to 2023-12-15)")
-        for h in range(24):
-            g = d[in_gap & (d["hour"] == h)]["missing"].mean() * 100
-            c = d[ctrl & (d["hour"] == h)]["missing"].mean() * 100
-            print(f"  {h:02d}:00 NY   gap {g:5.1f}%   other {c:5.1f}%")
-        if pair == "eurusd":
-            for day in SAMPLE_DAYS:
-                m = d[(d["date"] == pd.Timestamp(day)) & d["missing"]]["ny"].tolist()
-                print(f"  Missing on {day} (NY time): {runs_text(m)}")
+    files = sorted(glob.glob(str(folder / "*.csv")))
+    print("\n=== Each CSV: rows, first stamp, last stamp ===")
+    frames = []
+    for f in files:
+        df = pd.read_csv(f, sep=";", header=None, names=COLS, dtype=str)
+        ts = pd.to_datetime(df["timestamp"], format="%Y%m%d %H%M%S", errors="coerce")
+        bad = int(ts.isna().sum())
+        ts = ts.dropna()
+        first = ts.min() if len(ts) else None
+        last = ts.max() if len(ts) else None
+        print(f"  {Path(f).name}: {len(ts)} rows, {first} -> {last}, unreadable stamps: {bad}")
+        frames.append(pd.DataFrame({"ts": ts}))
+
+    if not frames:
+        print("No CSV files found.")
+        return
+    allts = pd.concat(frames, ignore_index=True)
+    dupes = int(allts.duplicated(subset=["ts"]).sum())
+    allts = allts.drop_duplicates(subset=["ts"]).sort_values("ts").reset_index(drop=True)
+    print(f"\nTotal unique one-minute rows: {len(allts)}   duplicate stamps removed: {dupes}")
+
+    print("\n=== One-minute rows per month in 2023 (a normal month is about 30,000) ===")
+    m23 = allts[allts["ts"].dt.year == 2023]
+    monthly = m23.groupby(m23["ts"].dt.month).size()
+    for month, n in monthly.items():
+        print(f"  2023-{month:02d}: {n}")
+
+    allts["date"] = allts["ts"].dt.normalize()
+    allts["hour"] = allts["ts"].dt.hour
+    counts = allts.groupby(["date", "hour"]).size().unstack(fill_value=0)
+    counts = counts.reindex(columns=range(24), fill_value=0)
+    midweek = counts.index.dayofweek.isin([1, 2, 3])
+    in_gap = (counts.index >= pd.Timestamp(GAP_START)) & (counts.index <= pd.Timestamp(GAP_END))
+    in_ctrl = (counts.index >= pd.Timestamp(CONTROL_START)) & (counts.index <= pd.Timestamp(CONTROL_END))
+    gap_avg = counts[midweek & in_gap].mean()
+    ctrl_avg = counts[midweek & in_ctrl].mean()
+
+    print("\n=== One-minute rows per hour (60 = full hour), hour as written in the raw file ===")
+    print("  columns: gap avg (Tue-Thu) | control avg | " + " | ".join(SAMPLE_DAYS))
+    for h in range(24):
+        cells = []
+        for day in SAMPLE_DAYS:
+            d = pd.Timestamp(day)
+            cells.append(f"{int(counts.loc[d, h]):3d}" if d in counts.index else "n/a")
+        print(f"  {h:02d}:00   {gap_avg[h]:5.1f} | {ctrl_avg[h]:5.1f} | " + " | ".join(cells))
 
 
 if __name__ == "__main__":
